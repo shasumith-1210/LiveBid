@@ -1,0 +1,93 @@
+from datetime import datetime, timezone
+
+from ..extensions import db
+
+
+class Auction(db.Model):
+    __tablename__ = "auctions"
+
+    id = db.Column(db.Integer, primary_key=True)
+
+    seller_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id"),
+        nullable=False,
+        index=True
+    )
+
+    title = db.Column(
+        db.String(150),
+        nullable=False
+    )
+
+    description = db.Column(
+        db.Text,
+        nullable=False
+    )
+
+    starting_price = db.Column(
+        db.Numeric(12, 2),
+        nullable=False
+    )
+
+    minimum_increment = db.Column(
+        db.Numeric(12, 2),
+        nullable=False
+    )
+
+    highest_bid = db.Column(
+        db.Numeric(12, 2),
+        nullable=True
+    )
+
+    highest_bidder_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id"),
+        nullable=True
+    )
+
+    start_time = db.Column(
+        db.DateTime(timezone=True),
+        nullable=False,
+        index=True
+    )
+
+    end_time = db.Column(
+        db.DateTime(timezone=True),
+        nullable=False,
+        index=True
+    )
+
+    status = db.Column(
+        db.String(20),
+        nullable=False,
+        default="upcoming",
+        index=True
+    )
+
+    created_at = db.Column(
+        db.DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc)
+    )
+
+    updated_at = db.Column(
+        db.DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc)
+    )
+
+    seller = db.relationship(
+        "User",
+        foreign_keys=[seller_id],
+        backref="auctions_created"
+    )
+
+    highest_bidder = db.relationship(
+        "User",
+        foreign_keys=[highest_bidder_id]
+    )
+
+    def __repr__(self):
+        return f"<Auction {self.title}>"
