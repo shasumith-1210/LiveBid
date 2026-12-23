@@ -1,0 +1,135 @@
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+
+from sqlalchemy import select
+
+from ..extensions import db
+from ..models import Auction, Bid, Notification
+
+
+class BidError(Exception):
+    """Raised when a bid cannot be accepted."""
+    pass
+
+
+def place_bid(auction_id, bidder_id, amount):
+    """
+    Place a bid safely using PostgreSQL row-level locking.
+
+    The auction row is locked until the transaction commits,
+    preventing simultaneous bids from updating the same auction.
+    """
+
+    try:
+        bid_amount = Decimal(str(amount))
+    except (InvalidOperation, TypeError, ValueError):
+        raise BidError("Invalid bid amount")
+
+    if not bid_amount.is_finite() or bid_amount <= 0:
+        raise BidError("Bid amount must be greater than zero")
+
+    if bid_amount.as_tuple().exponent < -2:
+        raise BidError("Bid amount can have at most 2 decimal places")
+
+    if bid_amount > Decimal("9999999999.99"):
+        raise BidError("Bid amount exceeds the maximum allowed value")
+
+    try:
+        # Lock the auction row to prevent concurrent bid conflicts.
+        statement = (
+            select(Auction)
+            .where(Auction.id == auction_id)
+            .with_for_update()
+        )
+
+        auction = db.session.execute(statement).scalar_one_or_none()
+
+        if not auction:
+            raise BidError("Auction not found")
+
+        if auction.seller_id == bidder_id:
+            raise BidError("Sellers cannot bid on their own auctions")
+
+        now = datetime.now(timezone.utc)
+
+        start_time = auction.start_time
+        end_time = auction.end_time
+
+        if start_time.tzinfo is None:
+            start_time = start_time.replace(tzinfo=timezone.utc)
+
+        if end_time.tzinfo is None:
+            end_time = end_time.replace(tzinfo=timezone.utc)
+
+        if now < start_time:
+            raise BidError("Auction has not started yet")
+
+        if now >= end_time:
+            raise BidError("Auction has ended")
+
+        if auction.status != "active":
+            raise BidError("Auction is not active")
+
+        # Determine the minimum acceptable bid.
+        if auction.highest_bid is None:
+            minimum_bid = auction.starting_price
+        else:
+            minimum_bid = auction.highest_bid + auction.minimum_increment
+
+        if bid_amount < minimum_bid:
+            raise BidError(
+                f"Bid must be at least {minimum_bid:.2f}"
+            )
+
+        previous_bidder_id = auction.highest_bidder_id
+
+        # Create the new bid.
+        bid = Bid(
+            auction_id=auction.id,
+            bidder_id=bidder_id,
+            amount=bid_amount
+        )
+
+        db.session.add(bid)
+        db.session.flush()
+
+        # Update auction's current highest bid.
+        auction.highest_bid = bid_amount
+        auction.highest_bidder_id = bidder_id
+
+        # Notify the previous highest bidder.
+        if (
+            previous_bidder_id is not None
+            and previous_bidder_id != bidder_id
+        ):
+            notification = Notification(
+                user_id=previous_bidder_id,
+                auction_id=auction.id,
+                bid_id=bid.id,
+                notification_type="outbid",
+                message=f"You have been outbid on '{auction.title}'."
+            )
+
+            db.session.add(notification)
+
+        db.session.commit()
+
+        return {
+            "bid_id": bid.id,
+            "auction_id": auction.id,
+            "bidder_id": bidder_id,
+            "amount": str(bid.amount),
+            "highest_bid": str(auction.highest_bid),
+            "highest_bidder_id": auction.highest_bidder_id,
+            "minimum_next_bid": str(
+                auction.highest_bid + auction.minimum_increment
+            )
+        }
+
+    except BidError:
+        db.session.rollback()
+        raise
+
+    except Exception:
+        db.session.rollback()
+        raise

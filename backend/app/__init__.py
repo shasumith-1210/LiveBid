@@ -4,6 +4,9 @@ from .config import Config
 from .extensions import db, migrate, jwt, bcrypt, cors
 from . import models
 from .auth import auth_bp
+from .auctions import auctions_bp
+from .bidding.routes import bidding_bp
+from .notifications import notifications_bp
 
 def create_app():
     app = Flask(__name__)
@@ -19,6 +22,9 @@ def create_app():
 
     # Register blueprints
     app.register_blueprint(auth_bp)
+    app.register_blueprint(auctions_bp)
+    app.register_blueprint(bidding_bp)
+    app.register_blueprint(notifications_bp)
 
     # Allow frontend communication
     cors.init_app(
