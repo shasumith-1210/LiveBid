@@ -3,6 +3,7 @@ from flask import Flask
 from .config import Config
 from .extensions import db, migrate, jwt, bcrypt, cors
 from . import models
+from .auth import auth_bp
 
 def create_app():
     app = Flask(__name__)
@@ -15,6 +16,9 @@ def create_app():
     migrate.init_app(app, db)
     jwt.init_app(app)
     bcrypt.init_app(app)
+
+    # Register blueprints
+    app.register_blueprint(auth_bp)
 
     # Allow frontend communication
     cors.init_app(
