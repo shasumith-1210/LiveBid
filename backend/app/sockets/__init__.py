@@ -1,0 +1,1 @@
+# Socket event handlers are registered when events.py is imported.

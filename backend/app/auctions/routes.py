@@ -1,4 +1,3 @@
-
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
@@ -21,10 +20,28 @@ auctions_bp = Blueprint(
 @auctions_bp.post("/")
 @jwt_required()
 def create_auction():
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
 
-    title = data.get("title", "").strip()
-    description = data.get("description", "").strip()
+    if not isinstance(data, dict):
+        return {"error": "Request body must be a JSON object"}, 400
+
+    title = data.get("title")
+    description = data.get("description")
+
+    if not isinstance(title, str) or not title.strip():
+        return {"error": "Title is required"}, 400
+
+    if not isinstance(description, str) or not description.strip():
+        return {"error": "Description is required"}, 400
+
+    title = title.strip()
+    description = description.strip()
+
+    if len(title) > 150:
+        return {"error": "Title cannot exceed 150 characters"}, 400
+
+    if len(description) > 5000:
+        return {"error": "Description cannot exceed 5000 characters"}, 400
 
     try:
         starting_price = Decimal(str(data.get("starting_price")))
@@ -32,27 +49,39 @@ def create_auction():
     except (InvalidOperation, TypeError, ValueError):
         return {"error": "Prices must be valid numbers"}, 400
 
-    if not title or not description:
-        return {"error": "Title and description are required"}, 400
-
-    if len(title) > 150:
-        return {"error": "Title cannot exceed 150 characters"}, 400
+    if (
+        not starting_price.is_finite()
+        or not minimum_increment.is_finite()
+    ):
+        return {"error": "Prices must be finite numbers"}, 400
 
     if starting_price <= 0 or minimum_increment <= 0:
         return {"error": "Prices must be greater than zero"}, 400
 
-    if starting_price.as_tuple().exponent < -2 or minimum_increment.as_tuple().exponent < -2:
+    if (
+        starting_price.as_tuple().exponent < -2
+        or minimum_increment.as_tuple().exponent < -2
+    ):
         return {"error": "Prices can have at most 2 decimal places"}, 400
 
-    if starting_price >= Decimal("10000000000") or minimum_increment >= Decimal("10000000000"):
+    if (
+        starting_price >= Decimal("10000000000")
+        or minimum_increment >= Decimal("10000000000")
+    ):
         return {"error": "Prices exceed the maximum allowed value"}, 400
 
     try:
+        start_value = data.get("start_time")
+        end_value = data.get("end_time")
+
+        if not isinstance(start_value, str) or not isinstance(end_value, str):
+            raise ValueError("Times must be strings")
+
         start_time = datetime.fromisoformat(
-            data.get("start_time", "").replace("Z", "+00:00")
+            start_value.replace("Z", "+00:00")
         )
         end_time = datetime.fromisoformat(
-            data.get("end_time", "").replace("Z", "+00:00")
+            end_value.replace("Z", "+00:00")
         )
     except (ValueError, TypeError, AttributeError):
         return {"error": "Invalid start_time or end_time"}, 400
@@ -62,6 +91,7 @@ def create_auction():
 
     start_time = start_time.astimezone(timezone.utc)
     end_time = end_time.astimezone(timezone.utc)
+
     now = datetime.now(timezone.utc)
 
     if start_time <= now:
@@ -83,8 +113,12 @@ def create_auction():
         status="upcoming"
     )
 
-    db.session.add(auction)
-    db.session.commit()
+    try:
+        db.session.add(auction)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
 
     return {
         "message": "Auction created successfully",
@@ -102,7 +136,6 @@ def create_auction():
             "status": auction.status
         }
     }, 201
-
 
 # LIST AUCTIONS
 @auctions_bp.get("/")
@@ -248,7 +281,10 @@ def update_auction(auction_id):
     if auction.highest_bid is not None:
         return {"error": "Auctions with bids cannot be updated"}, 400
 
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return {"error": "Request body must be a JSON object"}, 400
 
     allowed_fields = {
         "title",
@@ -288,6 +324,9 @@ def update_auction(auction_id):
         if not isinstance(description, str) or not description.strip():
             return {"error": "Description cannot be empty"}, 400
 
+        if len(description.strip()) > 5000:
+            return {"error": "Description cannot exceed 5000 characters"}, 400
+
         auction.description = description.strip()
 
     # Validate prices
@@ -324,16 +363,34 @@ def update_auction(auction_id):
 
             setattr(auction, field, value.astimezone(timezone.utc))
 
-    # Validate final time combination
+   # Validate final time combination
     now = datetime.now(timezone.utc)
 
-    if auction.start_time <= now:
-        return {"error": "Auction start time must be in the future"}, 400
+    # SQLite may return naive datetimes.
+    # Our application stores auction times in UTC.
+    start_time = auction.start_time
+    end_time = auction.end_time
 
-    if auction.end_time <= auction.start_time:
-        return {"error": "Auction end time must be after start time"}, 400
+    if start_time.tzinfo is None:
+        start_time = start_time.replace(tzinfo=timezone.utc)
+    else:
+        start_time = start_time.astimezone(timezone.utc)
 
-    db.session.commit()
+    if end_time.tzinfo is None:
+        end_time = end_time.replace(tzinfo=timezone.utc)
+    else:
+        end_time = end_time.astimezone(timezone.utc)
+
+    if start_time <= now:
+        return {"error": "start_time must be in the future"}, 400
+
+    if end_time <= start_time:
+        return {"error": "end_time must be after start_time"}, 400
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
 
     return {
         "message": "Auction updated successfully",
@@ -374,7 +431,11 @@ def cancel_auction(auction_id):
 
     auction.status = "cancelled"
 
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
 
     return {
         "message": "Auction cancelled successfully",

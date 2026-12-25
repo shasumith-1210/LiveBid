@@ -1,4 +1,3 @@
-
 from flask import Blueprint, request
 from flask_jwt_extended import (
     create_access_token,
@@ -8,7 +7,7 @@ from flask_jwt_extended import (
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 
-from ..extensions import db
+from ..extensions import db, limiter
 from ..models import User
 
 
@@ -80,6 +79,7 @@ def register():
 
 # LOGIN
 @auth_bp.post("/login")
+@limiter.limit("5 per 15 minutes")
 def login():
     data = request.get_json(silent=True) or {}
 

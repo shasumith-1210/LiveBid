@@ -3,8 +3,12 @@ from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import select
 
-from ..extensions import db
+from ..extensions import db, socketio
 from ..models import Auction, Bid, Notification
+
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class BidError(Exception):
@@ -113,6 +117,45 @@ def place_bid(auction_id, bidder_id, amount):
             db.session.add(notification)
 
         db.session.commit()
+
+        # Broadcast events only after the database transaction commits.
+        try:
+            socketio.emit(
+                "bid_update",
+                {
+                    "auction_id": auction.id,
+                    "bid_id": bid.id,
+                    "amount": str(bid.amount),
+                    "highest_bid": str(auction.highest_bid),
+                    "highest_bidder_id": auction.highest_bidder_id,
+                    "minimum_next_bid": str(
+                        auction.highest_bid + auction.minimum_increment
+                    )
+                },
+                room=f"auction_{auction.id}"
+            )
+
+            if (
+                previous_bidder_id is not None
+                and previous_bidder_id != bidder_id
+            ):
+                socketio.emit(
+                    "outbid_notification",
+                    {
+                        "auction_id": auction.id,
+                        "bid_id": bid.id,
+                        "message": f"You have been outbid on '{auction.title}'.",
+                        "new_highest_bid": str(auction.highest_bid)
+                    },
+                    room=f"user_{previous_bidder_id}"
+                )
+
+        except Exception:
+            logger.exception(
+                "Socket.IO broadcast failed for auction %s, bid %s",
+                auction.id,
+                bid.id
+            )
 
         return {
             "bid_id": bid.id,
