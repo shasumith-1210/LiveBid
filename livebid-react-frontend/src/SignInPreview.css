@@ -1,0 +1,29 @@
+.signin-preview{display:grid;grid-template-columns:1fr 1fr;max-width:1000px;margin:20px auto 35px;min-height:570px;border:1px solid #dce0d5;border-radius:20px;overflow:hidden;background:#fff;box-shadow:0 8px 30px #26362c0c}
+.signin-story{position:relative;overflow:hidden;background:#26392e;color:#fff;padding:32px;display:flex;flex-direction:column;min-height:480px}
+.signin-story-brand{display:flex;align-items:center;gap:9px;font-size:24px;font-weight:800;letter-spacing:-1px;position:relative;z-index:1}
+.signin-story-brand span{display:grid;place-items:center;width:36px;height:36px;background:#e9ad43;color:#26392e;border-radius:10px}
+.signin-story-copy{position:relative;z-index:1;margin-top:45px;max-width:380px}
+.signin-overline{font-size:10px;font-weight:700;letter-spacing:1.4px;color:#647469}
+.signin-story .signin-overline{color:#edbf69}
+.signin-story h1{font-size:clamp(32px,3.5vw,48px);letter-spacing:-2px;line-height:1.08;margin:10px 0}
+.signin-story p,.signin-heading p{font-size:14px;line-height:1.6}
+.signin-story p{color:#d4dfd4}
+.signin-story-image{margin:24px -32px -32px;flex:1;min-height:170px;position:relative;overflow:hidden}
+.signin-story-image img{width:100%;height:100%;position:absolute;object-fit:cover;object-position:center 48%;mix-blend-mode:luminosity;opacity:.88}
+.signin-panel{padding:32px clamp(22px,3.5vw,48px);display:flex;flex-direction:column}
+.signin-back{display:inline-flex;align-items:center;gap:7px;align-self:flex-start;color:#52645a;font-size:13px;font-weight:600;padding:0}
+.signin-heading{margin-top:40px}
+.signin-heading h2{font-size:36px;letter-spacing:-1.7px;margin:7px 0 3px}
+.signin-heading p,.signin-disclaimer{color:#68716d}
+.signin-fields{margin-top:21px;display:flex;flex-direction:column;gap:9px}
+.signin-field-label{font-size:12px;font-weight:700;margin-top:4px}
+.signin-field{display:flex;align-items:center;gap:10px;border:1px solid #dce1d8;border-radius:9px;background:#fafbf8;color:#768077;padding:12px;font-size:14px;min-height:44px}
+.signin-eye{margin-left:auto}
+.captcha-preview{display:flex;align-items:center;gap:11px;border:1px solid #dce1d8;border-radius:9px;padding:12px;margin-top:7px;background:#f6f7f3;color:#526359}
+.captcha-square{width:21px;height:21px;border:1px solid #a6b2a7;background:white;border-radius:3px}
+.captcha-preview strong,.captcha-preview small{display:block;font-size:12px}
+.captcha-preview small{font-size:11px;color:#69756c;margin-top:2px}
+.captcha-preview>svg{margin-left:auto}
+.signin-demo{display:flex;align-items:center;justify-content:center;gap:9px;background:#26392e;color:white;font-weight:700;font-size:13px;border-radius:9px;padding:13px;margin-top:7px}
+.signin-disclaimer{font-size:11px;line-height:1.5}
+@media(max-width:700px){.signin-preview{grid-template-columns:1fr;margin-top:0}.signin-story{min-height:0;padding:20px}.signin-story-copy{margin-top:20px}.signin-story-image{display:none}.signin-story h1{font-size:30px}.signin-panel{padding:22px}.signin-heading{margin-top:22px}}

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Activity, ArrowDownUp, ArrowLeft, ArrowRight, Bell, Bookmark, Camera, Check, ChevronDown, Clock3, Compass, Gavel, Grid2X2, Headphones, Heart, House, LayoutDashboard, List, LogIn, LogOut, Menu, Monitor, Package, Palette, Plus, Search, Settings, Shield, Shirt, ShoppingBag, Sparkles, Tag, Trash2, Trophy, UserRound, Users, X } from 'lucide-react';
 import './styles.css';
+import SignInPreview from './SignInPreview';
 
 const categories = [
   {name:'All categories', icon:Grid2X2}, {name:'Electronics', icon:Monitor},
@@ -147,11 +148,12 @@ function App(){
    <nav className={mobile?'nav open':'nav'}>{nav.map(n=><button key={n} className={page===n?'active':''} onClick={()=>go(n)}>{n}</button>)}</nav>
    <div className="header-actions">
     <div className="searchbox"><Search size={18}/><input aria-label="Search auctions" placeholder="Search auctions..." value={query} onChange={e=>{setQuery(e.target.value);if(!isMarket)setPage('Auctions');else if(page==='Categories')setPage('Auctions')}}/>{query&&<button aria-label="Clear search" onClick={()=>setQuery('')}><X size={15}/></button>}</div>
-    {db.user?<><button className="icon-btn notification-btn" aria-label="Notifications" onClick={()=>go('Buyer dashboard','Notifications')}><Bell size={19}/>{unread>0&&<i/>}</button><div className="account-wrap"><button className="account-btn" onClick={()=>setMenu(!menu)}><UserRound size={17}/>{db.user.name.split(' ')[0]}<ChevronDown size={15}/></button>{menu&&<div className="dropdown">{['Buyer','Seller','Admin'].map(r=><button key={r} onClick={()=>requireRole(r)}>{r} dashboard</button>)}<button onClick={()=>{setDb(d=>({...d,user:null}));setMenu(false);go('Explore');notify('Signed out')}}><LogOut size={15}/> Sign out</button></div>}</div></>:<button className="btn dark sign-in" onClick={()=>{setRole('Buyer');setName('Alex Morgan');setPending(null);open({type:'login'})}}><LogIn size={16}/> Sign in</button>}
+    {db.user?<><button className="icon-btn notification-btn" aria-label="Notifications" onClick={()=>go('Buyer dashboard','Notifications')}><Bell size={19}/>{unread>0&&<i/>}</button><div className="account-wrap"><button className="account-btn" onClick={()=>setMenu(!menu)}><UserRound size={17}/>{db.user.name.split(' ')[0]}<ChevronDown size={15}/></button>{menu&&<div className="dropdown">{['Buyer','Seller','Admin'].map(r=><button key={r} onClick={()=>requireRole(r)}>{r} dashboard</button>)}<button onClick={()=>{setDb(d=>({...d,user:null}));setMenu(false);go('Explore');notify('Signed out')}}><LogOut size={15}/> Sign out</button></div>}</div></>:<button className="btn dark sign-in" onClick={()=>{setRole('Buyer');setName('Alex Morgan');setPending(null);go('Sign in preview')}}><LogIn size={16}/> Sign in</button>}
     <button className="mobile-toggle icon-btn" aria-label="Toggle navigation" onClick={()=>setMobile(!mobile)}><Menu size={22}/></button>
    </div>
   </div></header>
   <main className="container">
+   {page==='Sign in preview'&&<SignInPreview onBack={()=>go('Explore')} onDemo={()=>open({type:'login'})}/>}
    {isMarket&&<>
     {page==='Explore'&&!query&&featured&&<section className="hero">
      <div className="hero-art"><img src={imageUrl(featured)} alt="Featured auction"/></div>
@@ -183,6 +185,8 @@ function App(){
  </>;
 }
 createRoot(document.getElementById('root')).render(<App/>);
+
+
 
 
 
