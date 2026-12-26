@@ -71,8 +71,10 @@ def place_bid(auction_id, bidder_id, amount):
         if now >= end_time:
             raise BidError("Auction has ended")
 
-        if auction.status != "active":
+        # The time window was checked above; do not depend on the scheduler to activate.
+        if auction.status not in ("upcoming", "active"):
             raise BidError("Auction is not active")
+        auction.status = "active"
 
         # Determine the minimum acceptable bid.
         if auction.highest_bid is None:

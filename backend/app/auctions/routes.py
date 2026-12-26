@@ -7,7 +7,26 @@ from flask_jwt_extended import jwt_required, get_jwt_identity
 from sqlalchemy import select
 
 from ..extensions import db
-from ..models import Auction, User, AuctionResult
+from ..auth.roles import seller_required
+from ..models import Auction, User, AuctionResult, Bid
+from .serialize import CATEGORIES, PRESETS, effective_status, serialize, serialize_many, bid_counts
+
+def read_extras(data, seller_id):
+    """Return (changes, error) for category and image."""
+    changes = {}
+    if "category" in data:
+        if data["category"] not in CATEGORIES:
+            return None, "Unknown category"
+        changes["category"] = data["category"]
+    if data.get("image_key") is not None:
+        key = data["image_key"]
+        preset = isinstance(key, str) and key in [f"preset:{p}" for p in PRESETS]
+        own = isinstance(key, str) and key.startswith(f"{seller_id}-") and "/" not in key
+        if not (preset or own):
+            return None, "Invalid image"
+        changes["image_key"] = key
+    return changes, None
+
 
 auctions_bp = Blueprint(
     "auctions",
@@ -19,6 +38,7 @@ auctions_bp = Blueprint(
 # CREATE AUCTION
 @auctions_bp.post("/")
 @jwt_required()
+@seller_required
 def create_auction():
     data = request.get_json(silent=True)
 
@@ -71,7 +91,9 @@ def create_auction():
         return {"error": "Prices exceed the maximum allowed value"}, 400
 
     try:
-        start_value = data.get("start_time")
+        now = datetime.now(timezone.utc)
+        # No start_time means "start now".
+        start_value = data.get("start_time") or now.isoformat()
         end_value = data.get("end_time")
 
         if not isinstance(start_value, str) or not isinstance(end_value, str):
@@ -92,15 +114,18 @@ def create_auction():
     start_time = start_time.astimezone(timezone.utc)
     end_time = end_time.astimezone(timezone.utc)
 
-    now = datetime.now(timezone.utc)
-
-    if start_time <= now:
+    if data.get("start_time") and start_time <= now:
         return {"error": "Auction start time must be in the future"}, 400
 
     if end_time <= start_time:
         return {"error": "Auction end time must be after start time"}, 400
 
+    extras, error = read_extras(data, int(get_jwt_identity()))
+    if error:
+        return {"error": error}, 400
+
     auction = Auction(
+        **extras,
         seller_id=int(get_jwt_identity()),
         title=title,
         description=description,
@@ -110,7 +135,7 @@ def create_auction():
         highest_bidder_id=None,
         start_time=start_time,
         end_time=end_time,
-        status="upcoming"
+        status="upcoming" if data.get("start_time") else "active"
     )
 
     try:
@@ -140,79 +165,53 @@ def create_auction():
 # LIST AUCTIONS
 @auctions_bp.get("/")
 def list_auctions():
-    # Pagination parameters
+    args = request.args
     try:
-        page = int(request.args.get("page", 1))
-        per_page = int(request.args.get("per_page", 10))
+        page = int(args.get("page", 1))
+        per_page = int(args.get("per_page", 10))
     except ValueError:
         return {"error": "Page and per_page must be integers"}, 400
-
-    if page < 1 or per_page < 1 or per_page > 100:
+    if not 1 <= page <= 100000 or not 1 <= per_page <= 100:
         return {"error": "Invalid pagination values"}, 400
 
-    # Base query
-    query = Auction.query
+    now = datetime.now(timezone.utc)
+    open_states = Auction.status.in_(["upcoming", "active"])
+    filters = {
+        "": [],
+        "upcoming": [open_states, Auction.start_time > now],
+        "active": [open_states, Auction.start_time <= now, Auction.end_time > now],
+        "completed": [db.or_(Auction.status == "completed", db.and_(open_states, Auction.end_time <= now))],
+        "cancelled": [Auction.status == "cancelled"],
+    }
+    status = args.get("status", "").strip().lower()
+    if status not in filters:
+        return {"error": "Invalid auction status"}, 400
+    query = Auction.query.filter(*filters[status])
 
-    # Optional status filter
-    status = request.args.get("status", "").strip().lower()
-
-    if status:
-        allowed_statuses = ["upcoming", "active", "completed","cancelled"]
-
-        if status not in allowed_statuses:
-            return {"error": "Invalid auction status"}, 400
-
-        query = query.filter_by(status=status)
-
-    # Optional title search
-    search = request.args.get("search", "").strip()
-
+    if args.get("category"):
+        query = query.filter(Auction.category == args["category"])
+    search = args.get("search", "").strip()[:100]
     if search:
-        query = query.filter(
-            Auction.title.ilike(f"%{search}%")
-        )
+        escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        like = f"%{escaped}%"
+        query = query.filter(db.or_(Auction.title.ilike(like, escape="\\"), Auction.description.ilike(like, escape="\\")))
 
-    # Sort newest auctions first
-    query = query.order_by(Auction.created_at.desc(), Auction.id.desc())
-
-    # Apply pagination
-    pagination = query.paginate(
-        page=page,
-        per_page=per_page,
-        error_out=False
-    )
-
-    auctions = []
-
-    for auction in pagination.items:
-        auctions.append({
-            "id": auction.id,
-            "seller_id": auction.seller_id,
-            "title": auction.title,
-            "description": auction.description,
-            "starting_price": str(auction.starting_price),
-            "minimum_increment": str(auction.minimum_increment),
-            "highest_bid": (
-                str(auction.highest_bid)
-                if auction.highest_bid is not None
-                else None
-            ),
-            "highest_bidder_id": auction.highest_bidder_id,
-            "start_time": auction.start_time.isoformat(),
-            "end_time": auction.end_time.isoformat(),
-            "status": auction.status
-        })
+    price = db.func.coalesce(Auction.highest_bid, Auction.starting_price)
+    count = db.select(db.func.count(Bid.id)).where(Bid.auction_id == Auction.id).scalar_subquery()
+    orders = {"newest": Auction.created_at.desc(), "ending": Auction.end_time.asc(),
+              "lowest": price.asc(), "highest": price.desc(), "bids": count.desc()}
+    order = args.get("sort", "newest")
+    if order not in orders:
+        return {"error": "Invalid sort"}, 400
+    pagination = query.order_by(orders[order], Auction.id.desc()).paginate(page=page, per_page=per_page, error_out=False)
 
     return {
-        "auctions": auctions,
+        "auctions": serialize_many(pagination.items),
+        "server_time": now.isoformat(),
         "pagination": {
-            "page": pagination.page,
-            "per_page": pagination.per_page,
-            "total_items": pagination.total,
-            "total_pages": pagination.pages,
-            "has_next": pagination.has_next,
-            "has_previous": pagination.has_prev
-        }
+            "page": pagination.page, "per_page": pagination.per_page, "total_items": pagination.total,
+            "total_pages": pagination.pages, "has_next": pagination.has_next, "has_previous": pagination.has_prev,
+        },
     }, 200
 
 
@@ -220,50 +219,15 @@ def list_auctions():
 @auctions_bp.get("/<int:auction_id>")
 def get_auction(auction_id):
     auction = db.session.get(Auction, auction_id)
-
     if not auction:
         return {"error": "Auction not found"}, 404
-
-    # Calculate minimum next bid
-    if auction.highest_bid is None:
-        minimum_next_bid = auction.starting_price
-    else:
-        minimum_next_bid = (
-            auction.highest_bid + auction.minimum_increment
-        )
-
-    return {
-        "auction": {
-            "id": auction.id,
-            "title": auction.title,
-            "description": auction.description,
-
-            "seller": {
-                "id": auction.seller.id,
-                "username": auction.seller.username,
-                "full_name": auction.seller.full_name
-            },
-
-            "starting_price": str(auction.starting_price),
-            "minimum_increment": str(auction.minimum_increment),
-            "highest_bid": (
-                str(auction.highest_bid)
-                if auction.highest_bid is not None
-                else None
-            ),
-            "highest_bidder_id": auction.highest_bidder_id,
-            "minimum_next_bid": str(minimum_next_bid),
-
-            "start_time": auction.start_time.isoformat(),
-            "end_time": auction.end_time.isoformat(),
-            "status": auction.status
-        }
-    }, 200
+    return {"auction": serialize(auction, bid_counts([auction.id]).get(auction.id, 0))}, 200
 
 
 # UPDATE AUCTION
 @auctions_bp.put("/<int:auction_id>")
 @jwt_required()
+@seller_required
 def update_auction(auction_id):
     auction = db.session.get(Auction, auction_id)
 
@@ -275,7 +239,7 @@ def update_auction(auction_id):
     if auction.seller_id != current_user_id:
         return {"error": "You are not allowed to update this auction"}, 403
 
-    if auction.status != "upcoming":
+    if effective_status(auction) != "upcoming":
         return {"error": "Only upcoming auctions can be updated"}, 400
 
     if auction.highest_bid is not None:
@@ -292,7 +256,9 @@ def update_auction(auction_id):
         "starting_price",
         "minimum_increment",
         "start_time",
-        "end_time"
+        "end_time",
+        "category",
+        "image_key"
     }
 
     if not data:
@@ -305,6 +271,12 @@ def update_auction(auction_id):
             "error": "Invalid fields provided",
             "fields": list(unexpected_fields)
         }, 400
+
+    extras, error = read_extras(data, current_user_id)
+    if error:
+        return {"error": error}, 400
+    for name, value in extras.items():
+        setattr(auction, name, value)
 
     # Validate title and description
     if "title" in data:
@@ -409,6 +381,7 @@ def update_auction(auction_id):
 # CANCEL AUCTION
 @auctions_bp.delete("/<int:auction_id>")
 @jwt_required()
+@seller_required
 def cancel_auction(auction_id):
     user_id = int(get_jwt_identity())
 
@@ -422,7 +395,7 @@ def cancel_auction(auction_id):
         return {"error": "You are not allowed to cancel this auction"}, 403
 
     # Only upcoming auctions can be cancelled
-    if auction.status != "upcoming":
+    if effective_status(auction) != "upcoming":
         return {"error": "Only upcoming auctions can be cancelled"}, 400
 
     # An auction with bids cannot be cancelled

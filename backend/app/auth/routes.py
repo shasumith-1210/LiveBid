@@ -1,4 +1,4 @@
-from flask import Blueprint, request
+from flask import Blueprint, request, jsonify, make_response
 from flask_jwt_extended import (
     create_access_token,
     jwt_required,
@@ -6,9 +6,28 @@ from flask_jwt_extended import (
 )
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
+import uuid
 
 from ..extensions import db, limiter
 from ..models import User
+from . import sessions
+
+
+def read_strings(*names):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return None
+    values = [data.get(name, "") for name in names]
+    return values if all(isinstance(v, str) for v in values) else None
+
+
+def access_token_for(user, family):
+    claims = {"role": user.role, "sid": family}
+    return create_access_token(identity=str(user.id), additional_claims=claims)
+
+
+def public(user):
+    return {k: getattr(user, k) for k in ("id", "username", "email", "full_name", "role")}
 
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
@@ -16,13 +35,19 @@ auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
 # REGISTER
 @auth_bp.post("/register")
+@limiter.limit("10 per hour")
 def register():
-    data = request.get_json(silent=True) or {}
+    values = read_strings("username", "email", "password", "full_name")
+    if values is None:
+        return {"error": "Invalid request body"}, 400
+    username, email, password, full_name = values
+    username, email, full_name = username.strip().lower(), email.strip().lower(), full_name.strip()
+    if len(password.encode()) > 72:
+        return {"error": "Password is too long"}, 400
 
-    username = data.get("username", "").strip().lower()
-    email = data.get("email", "").strip().lower()
-    password = data.get("password", "")
-    full_name = data.get("full_name", "").strip()
+    account_type = request.get_json().get("account_type", "buyer")
+    if account_type not in ("buyer", "seller"):
+        return {"error": "Account type must be buyer or seller"}, 400
 
     # Validate required fields
     if not all([username, email, password, full_name]):
@@ -55,7 +80,8 @@ def register():
     user = User(
         username=username,
         email=email,
-        full_name=full_name
+        full_name=full_name,
+        role=account_type
     )
     user.set_password(password)
 
@@ -72,7 +98,8 @@ def register():
             "id": user.id,
             "username": user.username,
             "email": user.email,
-            "full_name": user.full_name
+            "full_name": user.full_name,
+            "role": user.role
         }
     }, 201
 
@@ -81,10 +108,10 @@ def register():
 @auth_bp.post("/login")
 @limiter.limit("5 per 15 minutes")
 def login():
-    data = request.get_json(silent=True) or {}
-
-    identifier = data.get("identifier", "").strip().lower()
-    password = data.get("password", "")
+    values = read_strings("identifier", "password")
+    if values is None or len(values[1].encode()) > 72:
+        return {"error": "Invalid request body"}, 400
+    identifier, password = values[0].strip().lower(), values[1]
 
     if not identifier or not password:
         return {"error": "Identifier and password are required"}, 400
@@ -102,22 +129,43 @@ def login():
     if not user.is_active:
         return {"error": "Account is inactive"}, 403
 
-    access_token = create_access_token(
-        identity=str(user.id),
-        additional_claims={"role": user.role}
-    )
+    family = str(uuid.uuid4())
+    response = jsonify(message="Login successful", access_token=access_token_for(user, family), user=public(user))
+    return sessions.issue(response, user.id, family)
 
-    return {
-        "message": "Login successful",
-        "access_token": access_token,
-        "user": {
-            "id": user.id,
-            "username": user.username,
-            "email": user.email,
-            "full_name": user.full_name,
-            "role": user.role
-        }
-    }, 200
+
+@auth_bp.get("/csrf")
+def csrf_token():
+    # Only origins allowed by CORS can read this response.
+    response = jsonify(csrf_token=request.cookies.get(sessions.CSRF))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@auth_bp.post("/refresh")
+def refresh():
+    row, error = sessions.current()
+    if error:
+        return error
+    family = row.family
+    spent = sessions.rotate(row)
+    if spent == "race":
+        return {"error": "Session was just refreshed. Retry."}, 409
+    if spent == "invalid":
+        return sessions.clear(make_response({"error": "Session expired"}, 401))
+    user, expires = spent
+    response = jsonify(access_token=access_token_for(user, family), user=public(user))
+    return sessions.issue(response, user.id, family, expires)
+
+
+@auth_bp.post("/logout")
+def logout():
+    row, error = sessions.current()
+    if error and error[1] == 403:
+        return error
+    if row:
+        sessions.revoke(row.family)
+    return sessions.clear(make_response({"message": "Signed out"}))
 
 
 # GET CURRENT USER

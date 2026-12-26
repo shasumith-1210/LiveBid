@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from app import create_app
@@ -8,7 +10,7 @@ from app.extensions import db
 def app():
     test_app = create_app({
         "TESTING": True,
-        "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
+        "SQLALCHEMY_DATABASE_URI": os.getenv("TEST_DATABASE_URL", "sqlite:///:memory:"),
         "SQLALCHEMY_TRACK_MODIFICATIONS": False,
         "JWT_SECRET_KEY": "test-secret-key-for-livebid-pytest-2026",
         "SECRET_KEY": "test-secret-key-for-livebid-pytest-2026",

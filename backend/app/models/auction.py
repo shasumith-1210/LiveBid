@@ -65,6 +65,10 @@ class Auction(db.Model):
         index=True
     )
 
+    category = db.Column(db.String(40), nullable=False, default="Electronics", server_default="Electronics", index=True)
+    currency = db.Column(db.String(3), nullable=False, default="INR", server_default="INR")
+    image_key = db.Column(db.String(255))
+
     created_at = db.Column(
         db.DateTime(timezone=True),
         nullable=False,

@@ -13,14 +13,16 @@ npm run dev
 
 Open the local URL printed by Vite. For a production build, run `npm run build`. Use `npm run preview` to preview the build.
 
-## Demo features
+## Status
 
-- Public marketplace with search, category filters, sorting and auction details
-- Live countdowns and local bid placement
-- Buyer dashboard with bids, wins, losses, watchlist, notifications and profile
-- Seller dashboard with listing creation, image upload, auction controls, bid summaries and results
-- Admin panel with demo user and auction controls, reports and reset settings
-- Responsive layouts and bundled product images and fonts
+Accounts, listings, images, bidding, watchlist, notifications and results all use the Flask API. Prices are stored with a currency (INR by default). Open pages update over Socket.IO for signed-in users, with a 10 second refresh for guests and auction closing.
+
+Backend (`backend/`): copy `.env.example` to `.env` and fill it in, `pip install -r requirements.txt`, `flask --app app:create_app db upgrade`, `python run.py`, and in a second terminal `python -m app.scheduler.runner` (closes auctions and picks winners). Uploaded images are kept in `backend/uploads/` (set `UPLOAD_DIR` to change).
+Frontend (`frontend/`): `npm ci`, `npm run dev`, then open http://localhost:5173.
+Tests: `python -m pytest -q` in `backend/`. Set `TEST_DATABASE_URL` to a throwaway PostgreSQL database to include the concurrency test (its tables are dropped). Browser checks: see `e2e/phase3a.mjs` and `e2e/market.mjs`.
+
+Production: serve the frontend and API on the same site over HTTPS, rewrite unknown paths to `index.html`, and list exact origins in `FRONTEND_ORIGINS`.
+
 
 ## Try the roles
 

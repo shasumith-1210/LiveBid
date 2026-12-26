@@ -12,7 +12,8 @@ def register_and_login(client, username, email):
             "username": username,
             "email": email,
             "password": "TestPass123!",
-            "full_name": username.title()
+            "full_name": username.title(),
+            "account_type": "seller"
         }
     )
     assert register_response.status_code == 201

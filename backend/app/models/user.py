@@ -35,7 +35,7 @@ class User(db.Model):
     role = db.Column(
         db.String(20),
         nullable=False,
-        default="user"
+        default="buyer"
     )
 
     is_active = db.Column(

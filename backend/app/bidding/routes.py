@@ -6,14 +6,18 @@ from .service import place_bid, BidError
 from sqlalchemy import select, desc
 from ..extensions import db
 from ..models import Auction, Bid, User
+from ..extensions import limiter
 
 bidding_bp = Blueprint("bidding", __name__, url_prefix="/api/auctions")
 
 
 @bidding_bp.post("/<int:auction_id>/bids")
 @jwt_required()
+@limiter.limit("30 per minute")
 def create_bid(auction_id):
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return {"error": "Bid amount is required"}, 400
 
     amount = data.get("amount")
 

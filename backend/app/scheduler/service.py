@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 
 from ..extensions import db
-from ..models import Auction, AuctionResult
+from ..models import Auction, AuctionResult, Bid, Notification
 
 
 def process_auctions():
@@ -49,6 +49,21 @@ def process_auctions():
         )
 
         db.session.add(result)
+
+        def notify(user_id, kind, message):
+            db.session.add(Notification(user_id=user_id, auction_id=auction.id,
+                                        notification_type=kind, message=message))
+
+        winner = auction.highest_bidder_id
+        title = auction.title
+        bidders = db.session.execute(select(Bid.bidder_id).where(Bid.auction_id == auction.id).distinct()).scalars()
+        for bidder in bidders:
+            if bidder == winner:
+                notify(bidder, "auction_won", f"You won '{title}'.")
+            else:
+                notify(bidder, "auction_lost", f"'{title}' has ended. You did not win.")
+        notify(auction.seller_id, "auction_ended",
+               f"'{title}' has ended " + ("with a winner." if winner else "without any bids."))
 
     db.session.commit()
 

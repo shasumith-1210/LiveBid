@@ -10,7 +10,11 @@ class Config:
     SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL")
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
-    JWT_ACCESS_TOKEN_EXPIRES = timedelta(minutes=30)
+    UPLOAD_DIR = os.getenv("UPLOAD_DIR") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads")
+    MAX_CONTENT_LENGTH = 3 * 1024 * 1024
+    JWT_ACCESS_TOKEN_EXPIRES = timedelta(minutes=15)
+    REFRESH_REUSE_GRACE_SECONDS = 10
+    REFRESH_COOKIE_SECURE = os.getenv("REFRESH_COOKIE_SECURE", "true").lower() != "false"
 
     # Frontend origins allowed to access the backend
     FRONTEND_ORIGINS = [
