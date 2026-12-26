@@ -35,3 +35,120 @@
  .searchbox input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:text}
  .searchbox:focus-within input{position:static;opacity:1;cursor:text}
 }
+
+/* Profile and account settings */
+.profile-layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  align-items: start;
+}
+.profile-card {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 22px;
+  min-width: 0;
+}
+.profile-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+.profile-avatar {
+  width: 54px;
+  height: 54px;
+  border-radius: 15px;
+  background: #e7eee5;
+  color: #274f36;
+  display: grid;
+  place-items: center;
+}
+.profile-heading h2 {
+  font-size: 19px;
+  letter-spacing: -.5px;
+}
+.profile-heading p {
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 4px;
+}
+.profile-meta {
+  display: grid;
+  gap: 15px;
+  padding-top: 18px;
+}
+.profile-meta div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+.profile-meta span {
+  color: var(--muted);
+}
+.profile-meta strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-transform: capitalize;
+  text-align: right;
+}
+.profile-section-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  color: #365c45;
+  margin-bottom: 18px;
+}
+.profile-section-title h2 {
+  color: var(--ink);
+  font-size: 18px;
+}
+.profile-section-title p {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  margin-top: 4px;
+}
+.profile-form {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.profile-form label {
+  font-size: 12px;
+  font-weight: 700;
+  margin-top: 5px;
+}
+.profile-form input {
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 12px;
+  border: 1px solid #d8ddd4;
+  border-radius: 8px;
+  background: white;
+  color: var(--ink);
+  font-size: 14px;
+}
+.profile-form input:focus {
+  border-color: #8c9e8e;
+  outline: 2px solid #e7eee5;
+}
+.profile-form button {
+  align-self: flex-start;
+  margin-top: 9px;
+}
+.success-message {
+  color: #276b46;
+  font-size: 13px;
+  line-height: 1.5;
+}
+@media(max-width:800px) {
+  .profile-layout {
+    grid-template-columns: 1fr;
+  }
+}
