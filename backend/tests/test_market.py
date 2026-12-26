@@ -5,16 +5,38 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from app.extensions import db, socketio
-from app.models import Auction, Bid
+from app.models import Auction, Bid, User
 from app.scheduler.service import process_auctions
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
 
 
 def user(client, name, role="buyer"):
-    client.post("/api/auth/register", json=dict(username=name, email=name + "@x.com", password="password123",
-                                                full_name=name, account_type=role))
-    token = client.post("/api/auth/login", json=dict(identifier=name, password="password123")).get_json()["access_token"]
+    client.post("/api/auth/register", json=dict(
+        username=name,
+        email=name + "@x.com",
+        password="password123",
+        full_name=name,
+        account_type=role
+    ))
+
+    # Verify normal test accounts before login.
+    with client.application.app_context():
+        account = db.session.execute(
+            db.select(User).where(User.username == name)
+        ).scalar_one()
+
+        account.is_verified = True
+        db.session.commit()
+
+    response = client.post(
+        "/api/auth/login",
+        json=dict(identifier=name, password="password123")
+    )
+
+    assert response.status_code == 200, response.get_json()
+
+    token = response.get_json()["access_token"]
     return {"Authorization": "Bearer " + token}
 
 

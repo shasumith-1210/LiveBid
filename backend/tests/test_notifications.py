@@ -1,5 +1,5 @@
 from app.extensions import db
-from app.models import Notification
+from app.models import Notification, User
 
 
 def register_and_login(client, username, email):
@@ -14,6 +14,15 @@ def register_and_login(client, username, email):
         }
     )
 
+    # Verify normal test accounts before login.
+    with client.application.app_context():
+        user = db.session.execute(
+            db.select(User).where(User.username == username)
+        ).scalar_one()
+
+        user.is_verified = True
+        db.session.commit()
+
     response = client.post(
         "/api/auth/login",
         json={
@@ -21,6 +30,8 @@ def register_and_login(client, username, email):
             "password": "TestPass123!"
         }
     )
+
+    assert response.status_code == 200, response.get_json()
 
     token = response.json["access_token"]
     return {"Authorization": f"Bearer {token}"}

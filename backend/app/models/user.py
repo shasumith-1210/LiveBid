@@ -44,6 +44,12 @@ class User(db.Model):
         default=True
     )
 
+    is_verified = db.Column(
+        db.Boolean,
+        nullable=False,
+        default=False
+    )
+
     created_at = db.Column(
         db.DateTime(timezone=True),
         nullable=False,

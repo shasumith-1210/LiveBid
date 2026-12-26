@@ -76,7 +76,7 @@ def rotate(row):
         revoke(family)
         return "invalid"
     user = db.session.get(User, user_id)
-    if expires <= now() or not user or not user.is_active:
+    if expires <= now() or not user or not user.is_active or not user.is_verified:
         revoke(family)
         return "invalid"
     return user, expires

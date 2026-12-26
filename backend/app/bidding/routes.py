@@ -44,6 +44,12 @@ def create_bid(auction_id):
         if message == "Auction not found":
             return {"error": message}, 404
 
+        if message == "Please verify your email before placing bids":
+            return {"error": message, "code": "EMAIL_NOT_VERIFIED"}, 403
+
+        if message == "Account is inactive":
+            return {"error": message}, 403
+
         return {"error": message}, 400
 
     except Exception:

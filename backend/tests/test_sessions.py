@@ -6,16 +6,43 @@ import pytest
 from app.extensions import db
 from app.models import RefreshToken, User
 
-PUBLIC = {("GET", "/health"), ("GET", "/health/db"), ("POST", "/api/auth/register"),
-          ("POST", "/api/auth/login"), ("GET", "/api/auth/csrf"), ("POST", "/api/auth/refresh"),
-          ("POST", "/api/auth/logout"), ("GET", "/api/auctions/"), ("GET", "/api/auctions/1"),
-          ("GET", "/api/auctions/1/result"), ("GET", "/api/auctions/1/bids"), ("GET", "/api/uploads/1")}
-
+PUBLIC = {
+    ("GET", "/health"),
+    ("GET", "/health/db"),
+    ("POST", "/api/auth/register"),
+    ("POST", "/api/auth/login"),
+    ("POST", "/api/auth/forgot-password"),
+    ("POST", "/api/auth/reset-password"),
+    ("GET", "/api/auth/csrf"),
+    ("POST", "/api/auth/refresh"),
+    ("POST", "/api/auth/logout"),
+    ("GET", "/api/auctions/"),
+    ("GET", "/api/auctions/1"),
+    ("GET", "/api/auctions/1/result"),
+    ("GET", "/api/auctions/1/bids"),
+    ("GET", "/api/uploads/1"),
+    ("POST", "/api/auth/verify-email"),
+    ("POST", "/api/auth/resend-verification"),
+}
 
 def login(client, role="buyer"):
-    client.post("/api/auth/register", json=dict(username="sam", email="s@x.com", password="password123",
-                                                full_name="Sam", account_type=role))
-    return client.post("/api/auth/login", json=dict(identifier="sam", password="password123"))
+    client.post("/api/auth/register", json=dict(
+        username="sam",
+        email="s@x.com",
+        password="password123",
+        full_name="Sam",
+        account_type=role
+    ))
+
+    with client.application.app_context():
+        user = User.query.filter_by(username="sam").first()
+        user.is_verified = True
+        db.session.commit()
+
+    return client.post("/api/auth/login", json=dict(
+        identifier="sam",
+        password="password123"
+    ))
 
 
 def bearer(response):

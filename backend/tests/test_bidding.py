@@ -1,8 +1,7 @@
-
 from datetime import datetime, timedelta, timezone
 
 from app.extensions import db
-from app.models import Auction
+from app.models import Auction, User
 
 
 def register_and_login(client, username, email):
@@ -18,6 +17,13 @@ def register_and_login(client, username, email):
     )
     assert register_response.status_code == 201
 
+    # Verify the account for tests that need a logged-in user.
+    with client.application.app_context():
+        user = User.query.filter_by(username=username).first()
+        assert user is not None
+        user.is_verified = True
+        db.session.commit()
+
     login_response = client.post(
         "/api/auth/login",
         json={
@@ -26,6 +32,7 @@ def register_and_login(client, username, email):
         }
     )
 
+    assert login_response.status_code == 200
     token = login_response.json["access_token"]
     return {"Authorization": f"Bearer {token}"}
 
@@ -209,3 +216,31 @@ def test_invalid_bid_amount_rejected(client):
     )
 
     assert response.status_code == 400
+
+
+def test_unverified_bidder_cannot_place_bid(client):
+    seller_headers = register_and_login(
+        client, "bid_seller8", "bid_seller8@example.com"
+    )
+    bidder_headers = register_and_login(
+        client, "bidder_unverified", "bidder_unverified@example.com"
+    )
+
+    auction_id = create_active_auction(client, seller_headers)
+
+    # Revoke verification after login to test the bidding restriction.
+    with client.application.app_context():
+        bidder = User.query.filter_by(
+            username="bidder_unverified"
+        ).first()
+        assert bidder is not None
+        bidder.is_verified = False
+        db.session.commit()
+        db.session.expire_all()
+
+    response = place_bid(
+        client, auction_id, bidder_headers, "1000.00"
+    )
+
+    assert response.status_code == 403
+    assert response.json["code"] == "EMAIL_NOT_VERIFIED"

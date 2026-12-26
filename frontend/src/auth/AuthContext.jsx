@@ -1,4 +1,5 @@
-﻿import React, { createContext, useContext, useEffect, useState } from 'react';
+﻿
+import React, { createContext, useContext, useEffect, useState } from 'react';
 import * as client from '../api/client';
 
 const AuthContext = createContext(null);
@@ -10,23 +11,34 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     client.setExpiredHandler(() => setUser(null));
-    client.refreshSession().then(setUser).catch(() => {}).finally(() => setReady(true));
+    client.refreshSession()
+      .then(setUser)
+      .catch(() => {})
+      .finally(() => setReady(true));
   }, []);
 
   const value = {
     user,
     ready,
     updateUser: setUser,
-    login: async (id, password) => setUser(await client.login(id, password)),
-    register: async body => {
-      await client.register(body);
-      setUser(await client.login(body.email, body.password));
+
+    login: async (id, password) => {
+      setUser(await client.login(id, password));
     },
+
+    register: async body => {
+      return await client.register(body);
+    },
+
     logout: async () => {
       await client.logout();
       setUser(null);
     }
   };
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+    </AuthContext.Provider>
+  );
 }

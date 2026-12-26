@@ -5,7 +5,7 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy import select
 
 from ..extensions import db, socketio
-from ..models import Auction, Bid, Notification
+from ..models import Auction, Bid, Notification, User
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +22,13 @@ def place_bid(auction_id, bidder_id, amount):
     The auction row is locked until the transaction commits,
     preventing simultaneous bids from updating the same auction.
     """
+    bidder = db.session.get(User, bidder_id)
+
+    if not bidder or not bidder.is_active:
+        raise BidError("Account is inactive")
+
+    if not bidder.is_verified:
+        raise BidError("Please verify your email before placing bids")
 
     try:
         bid_amount = Decimal(str(amount))
