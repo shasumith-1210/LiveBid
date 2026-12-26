@@ -1,18 +1,21 @@
-
+import logging
 from datetime import datetime, timezone
 
 from sqlalchemy import select
 
-from ..extensions import db
+from ..extensions import db, socketio
 from ..models import Auction, AuctionResult, Bid, Notification
 
+logger = logging.getLogger(__name__)
 
 def process_auctions():
     """
     Activate upcoming auctions and complete expired auctions.
+    Persist notifications and broadcast live events after commit.
     """
 
     now = datetime.now(timezone.utc)
+    events = []
 
     # Activate auctions that have started but not yet ended.
     upcoming_auctions = db.session.execute(
@@ -28,8 +31,7 @@ def process_auctions():
     for auction in upcoming_auctions:
         auction.status = "active"
 
-    # Complete all expired auctions, including those that
-    # remained upcoming while the scheduler was offline.
+    # Complete expired auctions.
     expired_auctions = db.session.execute(
         select(Auction)
         .where(
@@ -47,25 +49,80 @@ def process_auctions():
             winner_id=auction.highest_bidder_id,
             final_price=auction.highest_bid
         )
-
         db.session.add(result)
-
-        def notify(user_id, kind, message):
-            db.session.add(Notification(user_id=user_id, auction_id=auction.id,
-                                        notification_type=kind, message=message))
 
         winner = auction.highest_bidder_id
         title = auction.title
-        bidders = db.session.execute(select(Bid.bidder_id).where(Bid.auction_id == auction.id).distinct()).scalars()
-        for bidder in bidders:
-            if bidder == winner:
-                notify(bidder, "auction_won", f"You won '{title}'.")
-            else:
-                notify(bidder, "auction_lost", f"'{title}' has ended. You did not win.")
-        notify(auction.seller_id, "auction_ended",
-               f"'{title}' has ended " + ("with a winner." if winner else "without any bids."))
 
+        bidders = db.session.execute(
+            select(Bid.bidder_id)
+            .where(Bid.auction_id == auction.id)
+            .distinct()
+        ).scalars().all()
+
+        # Notify every bidder about the final result.
+        for bidder_id in bidders:
+            if bidder_id == winner:
+                kind = "auction_won"
+                message = f"You won '{title}'."
+            else:
+                kind = "auction_lost"
+                message = f"'{title}' has ended. You did not win."
+
+            db.session.add(Notification(
+                user_id=bidder_id,
+                auction_id=auction.id,
+                notification_type=kind,
+                message=message
+            ))
+
+            events.append((
+                f"user_{bidder_id}",
+                {
+                    "auction_id": auction.id,
+                    "type": kind,
+                    "message": message
+                }
+            ))
+
+        # Notify the seller.
+        seller_message = (
+            f"'{title}' has ended "
+            + ("with a winner." if winner else "without any bids.")
+        )
+
+        db.session.add(Notification(
+            user_id=auction.seller_id,
+            auction_id=auction.id,
+            notification_type="auction_ended",
+            message=seller_message
+        ))
+
+        events.append((
+            f"user_{auction.seller_id}",
+            {
+                "auction_id": auction.id,
+                "type": "auction_ended",
+                "message": seller_message
+            }
+        ))
+
+    # Persist all auction results and notifications.
     db.session.commit()
+
+    # Broadcast only after a successful commit.
+    for room, payload in events:
+        try:
+            socketio.emit(
+                "auction_result_notification",
+                payload,
+                room=room
+            )
+        except Exception:
+            logger.exception(
+                "Auction result notification broadcast failed for room %s",
+                room
+            )
 
     return {
         "activated": len(upcoming_auctions),

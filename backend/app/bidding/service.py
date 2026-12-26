@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
@@ -5,8 +6,6 @@ from sqlalchemy import select
 
 from ..extensions import db, socketio
 from ..models import Auction, Bid, Notification
-
-import logging
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +38,6 @@ def place_bid(auction_id, bidder_id, amount):
         raise BidError("Bid amount exceeds the maximum allowed value")
 
     try:
-        # Lock the auction row to prevent concurrent bid conflicts.
         statement = (
             select(Auction)
             .where(Auction.id == auction_id)
@@ -71,25 +69,21 @@ def place_bid(auction_id, bidder_id, amount):
         if now >= end_time:
             raise BidError("Auction has ended")
 
-        # The time window was checked above; do not depend on the scheduler to activate.
         if auction.status not in ("upcoming", "active"):
             raise BidError("Auction is not active")
+
         auction.status = "active"
 
-        # Determine the minimum acceptable bid.
         if auction.highest_bid is None:
             minimum_bid = auction.starting_price
         else:
             minimum_bid = auction.highest_bid + auction.minimum_increment
 
         if bid_amount < minimum_bid:
-            raise BidError(
-                f"Bid must be at least {minimum_bid:.2f}"
-            )
+            raise BidError(f"Bid must be at least {minimum_bid:.2f}")
 
         previous_bidder_id = auction.highest_bidder_id
 
-        # Create the new bid.
         bid = Bid(
             auction_id=auction.id,
             bidder_id=bidder_id,
@@ -99,24 +93,32 @@ def place_bid(auction_id, bidder_id, amount):
         db.session.add(bid)
         db.session.flush()
 
-        # Update auction's current highest bid.
         auction.highest_bid = bid_amount
         auction.highest_bidder_id = bidder_id
 
-        # Notify the previous highest bidder.
+        # Notify the previous highest bidder if they have been outbid.
         if (
             previous_bidder_id is not None
             and previous_bidder_id != bidder_id
         ):
-            notification = Notification(
+            db.session.add(Notification(
                 user_id=previous_bidder_id,
                 auction_id=auction.id,
                 bid_id=bid.id,
                 notification_type="outbid",
                 message=f"You have been outbid on '{auction.title}'."
-            )
+            ))
 
-            db.session.add(notification)
+        # Persist a notification for the seller.
+        seller_message = f"New bid received on '{auction.title}'."
+
+        db.session.add(Notification(
+            user_id=auction.seller_id,
+            auction_id=auction.id,
+            bid_id=bid.id,
+            notification_type="new_bid",
+            message=seller_message
+        ))
 
         db.session.commit()
 
@@ -137,6 +139,19 @@ def place_bid(auction_id, bidder_id, amount):
                 room=f"auction_{auction.id}"
             )
 
+            # Send an instant notification to the seller.
+            socketio.emit(
+                "new_bid_notification",
+                {
+                    "auction_id": auction.id,
+                    "bid_id": bid.id,
+                    "message": seller_message,
+                    "amount": str(bid.amount)
+                },
+                room=f"user_{auction.seller_id}"
+            )
+
+            # Send an instant notification to the previous bidder.
             if (
                 previous_bidder_id is not None
                 and previous_bidder_id != bidder_id

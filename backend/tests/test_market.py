@@ -63,7 +63,9 @@ def test_bid_close_winner_and_notifications(client):
     assert mine(amy) == "lost" and mine(ben) == "won"
     assert client.get(f"/api/auctions/{number}/result").get_json()["winner"]["username"] == "ben"
     kinds = lambda h: sorted(n["type"] for n in client.get("/api/notifications/", headers=h).get_json()["notifications"])
-    assert kinds(ben) == ["auction_won"] and kinds(amy) == ["auction_lost", "outbid"] and kinds(seller) == ["auction_ended"]
+    assert kinds(ben) == ["auction_won"]
+    assert kinds(amy) == ["auction_lost", "outbid"]
+    assert kinds(seller) == ["auction_ended", "new_bid", "new_bid"]
     note = client.get("/api/notifications/", headers=ben).get_json()["notifications"][0]["id"]
     assert client.delete(f"/api/notifications/{note}", headers=amy).status_code == 404
     assert client.delete(f"/api/notifications/{note}", headers=ben).status_code == 200

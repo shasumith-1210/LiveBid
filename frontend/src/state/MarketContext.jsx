@@ -103,7 +103,24 @@ export function MarketProvider({ children }) {
   s.on('disconnect', () => setSocket(null));
   s.on('connect_error', () => { if (!s.active) retry = setTimeout(() => refreshSession().then(u => u && s.connect()).catch(() => {}), 5000); });
   s.on('bid_update', refresh);
-  s.on('outbid_notification', data => { notify(data.message); refresh(); });
+
+  // Instant notification when someone outbids the current user.
+  s.on('outbid_notification', data => {
+   notify(data.message);
+   refresh();
+  });
+
+  // Instant notification when someone bids on the user's auction.
+  s.on('new_bid_notification', data => {
+   notify(data.message);
+   refresh();
+  });
+
+  // Instant notification when an auction ends.
+  s.on('auction_result_notification', data => {
+   notify(data.message);
+   refresh();
+  });
   return () => { clearTimeout(retry); s.disconnect(); setSocket(null); };
  }, [userId]);
  useEffect(() => { if (socket && modal?.id) socket.emit('join_auction', { auction_id: modal.id }); }, [socket, modal?.id]);

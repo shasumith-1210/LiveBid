@@ -27,7 +27,14 @@ def access_token_for(user, family):
 
 
 def public(user):
-    return {k: getattr(user, k) for k in ("id", "username", "email", "full_name", "role")}
+    return {
+        "id": user.id,
+        "username": user.username,
+        "email": user.email,
+        "full_name": user.full_name,
+        "role": user.role,
+        "created_at": user.created_at.isoformat() if user.created_at else None
+    }
 
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
@@ -172,18 +179,106 @@ def logout():
 @auth_bp.get("/me")
 @jwt_required()
 def get_current_user():
-    user_id = get_jwt_identity()
-    user = db.session.get(User, int(user_id))
+    user = db.session.get(User, int(get_jwt_identity()))
 
     if not user or not user.is_active:
         return {"error": "User not found or inactive"}, 404
 
-    return {
-        "user": {
-            "id": user.id,
-            "username": user.username,
-            "email": user.email,
-            "full_name": user.full_name,
-            "role": user.role
-        }
-    }, 200
+    return {"user": public(user)}, 200
+
+
+# UPDATE PROFILE
+@auth_bp.patch("/me")
+@jwt_required()
+def update_profile():
+    user = db.session.get(User, int(get_jwt_identity()))
+
+    if not user or not user.is_active:
+        return {"error": "User not found or inactive"}, 404
+
+    data = request.get_json(silent=True)
+    allowed = {"username", "email", "full_name"}
+
+    if not isinstance(data, dict) or not data or not set(data).issubset(allowed):
+        return {"error": "Provide valid profile fields"}, 400
+
+    if not all(isinstance(value, str) for value in data.values()):
+        return {"error": "Profile fields must be text"}, 400
+
+    updates = {key: value.strip() for key, value in data.items()}
+
+    if "username" in updates:
+        updates["username"] = updates["username"].lower()
+        if not 3 <= len(updates["username"]) <= 50:
+            return {"error": "Username must be 3-50 characters"}, 400
+
+    if "email" in updates:
+        updates["email"] = updates["email"].lower()
+        if "@" not in updates["email"] or len(updates["email"]) > 120:
+            return {"error": "Invalid email address"}, 400
+
+    if "full_name" in updates:
+        if not updates["full_name"] or len(updates["full_name"]) > 100:
+            return {"error": "Full name must be 1-100 characters"}, 400
+
+    if any(not value for value in updates.values()):
+        return {"error": "Profile fields cannot be empty"}, 400
+
+    duplicate = User.query.filter(
+        User.id != user.id,
+        or_(
+            User.username == updates.get("username", user.username),
+            User.email == updates.get("email", user.email)
+        )
+    ).first()
+
+    if duplicate:
+        return {"error": "Username or email already exists"}, 409
+
+    for key, value in updates.items():
+        setattr(user, key, value)
+
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return {"error": "Username or email already exists"}, 409
+
+    return {"message": "Profile updated successfully", "user": public(user)}, 200
+
+
+# CHANGE PASSWORD
+@auth_bp.post("/change-password")
+@jwt_required()
+def change_password():
+    values = read_strings("current_password", "new_password")
+
+    if values is None:
+        return {"error": "Invalid request body"}, 400
+
+    current_password, new_password = values
+
+    if not current_password or not new_password:
+        return {"error": "Both passwords are required"}, 400
+
+    if len(current_password.encode()) > 72 or len(new_password.encode()) > 72:
+        return {"error": "Password is too long"}, 400
+
+    if len(new_password) < 8:
+        return {"error": "New password must be at least 8 characters"}, 400
+
+    user = db.session.get(User, int(get_jwt_identity()))
+
+    if not user or not user.is_active:
+        return {"error": "User not found or inactive"}, 404
+
+    if not user.check_password(current_password):
+        return {"error": "Current password is incorrect"}, 400
+
+    if current_password == new_password:
+        return {"error": "New password must be different"}, 400
+
+    user.set_password(new_password)
+    db.session.commit()
+
+    return {"message": "Password changed successfully"}, 200

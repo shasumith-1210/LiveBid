@@ -85,3 +85,90 @@ def test_current_user_with_token(client):
 
     assert response.status_code == 200
     assert response.json["user"]["username"] == "meuser"
+
+def test_profile_get_and_update(client):
+    client.post("/api/auth/register", json={
+        "username": "profileuser",
+        "email": "profile@example.com",
+        "password": "TestPass123!",
+        "full_name": "Profile User"
+    })
+
+    login = client.post("/api/auth/login", json={
+        "identifier": "profileuser",
+        "password": "TestPass123!"
+    })
+
+    headers = {"Authorization": f"Bearer {login.json['access_token']}"}
+
+    response = client.get("/api/auth/me", headers=headers)
+    assert response.status_code == 200
+    assert response.json["user"]["created_at"] is not None
+
+    response = client.patch("/api/auth/me", headers=headers, json={
+        "full_name": "Updated User",
+        "username": "updateduser"
+    })
+
+    assert response.status_code == 200
+    assert response.json["user"]["full_name"] == "Updated User"
+    assert response.json["user"]["username"] == "updateduser"
+
+
+def test_profile_rejects_duplicate_email(client):
+    for username, email in [
+        ("profileone", "one@example.com"),
+        ("profiletwo", "two@example.com")
+    ]:
+        client.post("/api/auth/register", json={
+            "username": username,
+            "email": email,
+            "password": "TestPass123!",
+            "full_name": username
+        })
+
+    login = client.post("/api/auth/login", json={
+        "identifier": "profiletwo",
+        "password": "TestPass123!"
+    })
+
+    headers = {"Authorization": f"Bearer {login.json['access_token']}"}
+
+    response = client.patch("/api/auth/me", headers=headers, json={
+        "email": "one@example.com"
+    })
+
+    assert response.status_code == 409
+
+
+def test_change_password(client):
+    client.post("/api/auth/register", json={
+        "username": "passworduser",
+        "email": "password@example.com",
+        "password": "TestPass123!",
+        "full_name": "Password User"
+    })
+
+    login = client.post("/api/auth/login", json={
+        "identifier": "passworduser",
+        "password": "TestPass123!"
+    })
+
+    headers = {"Authorization": f"Bearer {login.json['access_token']}"}
+
+    response = client.post("/api/auth/change-password", headers=headers, json={
+        "current_password": "TestPass123!",
+        "new_password": "NewPass123!"
+    })
+
+    assert response.status_code == 200
+
+    assert client.post("/api/auth/login", json={
+        "identifier": "passworduser",
+        "password": "TestPass123!"
+    }).status_code == 401
+
+    assert client.post("/api/auth/login", json={
+        "identifier": "passworduser",
+        "password": "NewPass123!"
+    }).status_code == 200
