@@ -150,3 +150,34 @@ def test_get_notifications_without_token(client):
     response = client.get("/api/notifications/")
 
     assert response.status_code == 401
+
+
+def test_mark_all_notifications_as_read(client):
+    headers = register_and_login(
+        client, "notification_read_all", "notification_read_all@example.com"
+    )
+
+    with client.application.app_context():
+        from app.models import User
+
+        user = db.session.execute(
+            db.select(User).where(User.username == "notification_read_all")
+        ).scalar_one()
+
+        create_test_notification(user.id, "First notification")
+        create_test_notification(user.id, "Second notification")
+
+    response = client.post(
+        "/api/notifications/read-all",
+        headers=headers
+    )
+
+    assert response.status_code == 200
+
+    notifications = client.get(
+        "/api/notifications/",
+        headers=headers
+    ).json["notifications"]
+
+    assert len(notifications) == 2
+    assert all(n["is_read"] is True for n in notifications)

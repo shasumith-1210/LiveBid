@@ -23,6 +23,10 @@ def app(tmp_path):
         "RATELIMIT_ENABLED": False,
         "REDIS_URL": None,
         "RATELIMIT_STORAGE_URI": "memory://",
+        "FRONTEND_ORIGINS": [
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+        ],
         "MAIL_SUPPRESS_SEND": True,
     })
 

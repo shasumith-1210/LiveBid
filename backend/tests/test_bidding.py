@@ -430,3 +430,42 @@ def test_expired_auction_bid_is_rejected_without_extension(client):
         assert auction.end_time == original_end
         assert auction.total_extension_seconds == 0
         assert auction.highest_bid is None
+
+
+def test_notification_broadcasts_continue_if_bid_update_fails(
+    client, monkeypatch
+):
+    from app.bidding import service as bidding_service
+
+    seller = register_and_login(
+        client, "broadcast_seller", "broadcast_seller@example.com"
+    )
+    bidder1 = register_and_login(
+        client, "broadcast_bidder1", "broadcast_bidder1@example.com"
+    )
+    bidder2 = register_and_login(
+        client, "broadcast_bidder2", "broadcast_bidder2@example.com"
+    )
+
+    auction_id = create_active_auction(client, seller)
+
+    first_bid = place_bid(client, auction_id, bidder1, "1000.00")
+    assert first_bid.status_code in (200, 201)
+
+    emitted_events = []
+
+    def failing_emit(event, data, **kwargs):
+        emitted_events.append(event)
+        if event == "bid_update":
+            raise RuntimeError("Simulated Socket.IO failure")
+
+    monkeypatch.setattr(
+        bidding_service.socketio, "emit", failing_emit
+    )
+
+    second_bid = place_bid(client, auction_id, bidder2, "1100.00")
+
+    assert second_bid.status_code in (200, 201)
+    assert "bid_update" in emitted_events
+    assert "new_bid_notification" in emitted_events
+    assert "outbid_notification" in emitted_events

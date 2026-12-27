@@ -178,9 +178,10 @@ def place_bid(auction_id, bidder_id, amount):
         # Save the bid and any deadline extension atomically.
         db.session.commit()
 
-        # Broadcast events only after the database transaction commits.
-        try:
-            socketio.emit(
+        # Broadcast each event independently after the database commit.
+        # A failure in one broadcast must not block the remaining events.
+        events = [
+            (
                 "bid_update",
                 {
                     "auction_id": auction_id_value,
@@ -194,10 +195,9 @@ def place_bid(auction_id, bidder_id, amount):
                     "extension_seconds": applied_extension,
                     "total_extension_seconds": total_extension
                 },
-                room=f"auction_{auction_id_value}"
-            )
-
-            socketio.emit(
+                f"auction_{auction_id_value}"
+            ),
+            (
                 "new_bid_notification",
                 {
                     "auction_id": auction_id_value,
@@ -205,30 +205,35 @@ def place_bid(auction_id, bidder_id, amount):
                     "message": seller_message,
                     "amount": bid_amount_value
                 },
-                room=f"user_{seller_id_value}"
+                f"user_{seller_id_value}"
             )
+        ]
 
-            if (
-                previous_bidder_id is not None
-                and previous_bidder_id != bidder_id
-            ):
-                socketio.emit(
-                    "outbid_notification",
-                    {
-                        "auction_id": auction_id_value,
-                        "bid_id": bid_id_value,
-                        "message": f"You have been outbid on '{auction_title}'.",
-                        "new_highest_bid": highest_bid
-                    },
-                    room=f"user_{previous_bidder_id}"
+        if (
+            previous_bidder_id is not None
+            and previous_bidder_id != bidder_id
+        ):
+            events.append((
+                "outbid_notification",
+                {
+                    "auction_id": auction_id_value,
+                    "bid_id": bid_id_value,
+                    "message": f"You have been outbid on '{auction_title}'.",
+                    "new_highest_bid": highest_bid
+                },
+                f"user_{previous_bidder_id}"
+            ))
+
+        for event_name, payload, room in events:
+            try:
+                socketio.emit(event_name, payload, room=room)
+            except Exception:
+                logger.exception(
+                    "Socket.IO event %s failed for auction %s, bid %s",
+                    event_name,
+                    auction_id_value,
+                    bid_id_value
                 )
-
-        except Exception:
-            logger.exception(
-                "Socket.IO broadcast failed for auction %s, bid %s",
-                auction_id_value,
-                bid_id_value
-            )
 
         return {
             "bid_id": bid_id_value,
