@@ -7,6 +7,7 @@ import ProfilePage from '../pages/ProfilePage';
 import ForgotPasswordPage from '../pages/ForgotPasswordPage';
 import ResetPasswordPage from '../pages/ResetPasswordPage';
 import VerifyEmailPage from '../pages/VerifyEmailPage';
+import AdminPage from '../pages/AdminPage';
 
 import { NotFound, Unauthorized } from '../pages/StatusPages';
 import AuthRoute from './AuthRoute';
@@ -44,6 +45,10 @@ export default function AppRoutes() {
       />
 
       <Route element={<RequireAuth />}>
+        <Route element={<RequireRole role="admin" />}>
+          <Route path="/admin" element={<AdminPage />} />
+        </Route>
+
         <Route path="/profile" element={<ProfilePage />} />
 
         <Route

@@ -11,6 +11,12 @@ class Config:
     SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL")
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
+    # Redis configuration
+    REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+    RATELIMIT_STORAGE_URI = (
+        os.getenv("RATELIMIT_STORAGE_URI") or REDIS_URL
+    )
+
     UPLOAD_DIR = os.getenv("UPLOAD_DIR") or os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
         "uploads",

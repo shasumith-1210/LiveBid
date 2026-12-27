@@ -12,6 +12,7 @@ from .notifications import notifications_bp
 from .sockets import events
 from .me import me_bp
 from .uploads import uploads_bp
+from .admin import admin_bp
 
 def create_app(test_config=None):
     app = Flask(__name__)
@@ -76,7 +77,12 @@ def create_app(test_config=None):
     socketio.init_app(
         app,
         cors_allowed_origins=app.config["FRONTEND_ORIGINS"],
-        async_mode="threading"
+        async_mode="threading",
+        message_queue=(
+            app.config["REDIS_URL"]
+            if not app.config.get("TESTING")
+            else None
+        ),
     )
 
     # Register blueprints
@@ -86,6 +92,7 @@ def create_app(test_config=None):
     app.register_blueprint(notifications_bp)
     app.register_blueprint(me_bp)
     app.register_blueprint(uploads_bp)
+    app.register_blueprint(admin_bp)
 
     # Allow frontend communication
     cors.init_app(

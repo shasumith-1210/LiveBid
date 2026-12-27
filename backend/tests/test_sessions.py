@@ -110,7 +110,13 @@ def test_inactive_user_rejected_everywhere(client, app):
     for rule in app.url_map.iter_rules():
         if rule.endpoint == "static":
             continue
-        path = rule.rule.replace("<int:auction_id>", "1").replace("<int:notification_id>", "1").replace("<key>", "1")
+        path = (
+            rule.rule
+            .replace("<int:auction_id>", "1")
+            .replace("<int:notification_id>", "1")
+            .replace("<int:user_id>", "1")
+            .replace("<key>", "1")
+        )
         for method in rule.methods - {"HEAD", "OPTIONS"}:
             if (method, path) not in PUBLIC:
                 assert client.open(path, method=method, json={}, headers=headers).status_code == 401, (method, path)

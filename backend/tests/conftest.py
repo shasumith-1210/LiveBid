@@ -1,4 +1,4 @@
-import os
+﻿import os
 
 import pytest
 
@@ -21,16 +21,22 @@ def app(tmp_path):
         "JWT_SECRET_KEY": "test-secret-key-for-livebid-pytest-2026",
         "SECRET_KEY": "test-secret-key-for-livebid-pytest-2026",
         "RATELIMIT_ENABLED": False,
+        "REDIS_URL": None,
+        "RATELIMIT_STORAGE_URI": "memory://",
+        "MAIL_SUPPRESS_SEND": True,
     })
-
 
     with test_app.app_context():
         db.create_all()
 
-        yield test_app
-
-        db.session.remove()
-        db.drop_all()
+        try:
+            yield test_app
+        finally:
+            db.session.remove()
+            try:
+                db.drop_all()
+            finally:
+                db.engine.dispose()
 
 
 @pytest.fixture
