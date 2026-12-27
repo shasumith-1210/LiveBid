@@ -94,12 +94,41 @@ def test_bid_close_winner_and_notifications(client):
 
 
 def test_watchlist_is_private(client):
-    seller, amy, ben = user(client, "seller", "seller"), user(client, "amy"), user(client, "ben")
+    seller = user(client, "seller", "seller")
+    amy = user(client, "amy")
+    ben = user(client, "ben")
+
     number = listing(client, seller).get_json()["auction"]["id"]
-    assert client.put(f"/api/me/watchlist/{number}", headers=amy).status_code == 200
-    assert client.put(f"/api/me/watchlist/{number}", headers=amy).status_code == 200
-    assert len(client.get("/api/me/watchlist", headers=amy).get_json()["auctions"]) == 1
-    assert client.get("/api/me/watchlist", headers=ben).get_json()["auctions"] == []
+    url = f"/api/me/watchlist/{number}"
+
+    # Authentication is required.
+    assert client.get("/api/me/watchlist").status_code == 401
+    assert client.put(url).status_code == 401
+
+    # Nonexistent auctions cannot be added.
+    assert client.put("/api/me/watchlist/999999", headers=amy).status_code == 404
+
+    # Adding the same auction twice must not create duplicates.
+    assert client.put(url, headers=amy).status_code == 200
+    assert client.put(url, headers=amy).status_code == 200
+
+    assert len(client.get("/api/me/watchlist", headers=amy)
+               .get_json()["auctions"]) == 1
+
+    # Watchlists must remain private.
+    assert client.get("/api/me/watchlist", headers=ben) \
+        .get_json()["auctions"] == []
+
+    # Removing an item must work.
+    response = client.delete(url, headers=amy)
+    assert response.status_code == 200
+    assert response.get_json()["watching"] is False
+
+    assert client.get("/api/me/watchlist", headers=amy) \
+        .get_json()["auctions"] == []
+
+    # Repeated removal must remain safe.
+    assert client.delete(url, headers=amy).status_code == 200
 
 
 def test_upload_checks_content_and_role(client, app, tmp_path):
