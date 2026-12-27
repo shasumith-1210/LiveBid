@@ -9,7 +9,8 @@ from sqlalchemy import select
 from ..extensions import db
 from ..auth.roles import seller_required
 from ..models import Auction, User, AuctionResult, Bid
-from .serialize import CATEGORIES, PRESETS, effective_status, serialize, serialize_many, bid_counts
+from ..scheduler.service import finalize_auction, broadcast_events
+from .serialize import CATEGORIES, PRESETS, effective_status, serialize, serialize_many, bid_counts, utc
 
 def read_extras(data, seller_id):
     """Return (changes, error) for category and image."""
@@ -420,19 +421,50 @@ def cancel_auction(auction_id):
 @auctions_bp.get("/<int:auction_id>/result")
 def get_auction_result(auction_id):
 
-    # Check whether the auction exists.
     auction = db.session.get(Auction, auction_id)
 
     if not auction:
         return {"error": "Auction not found"}, 404
 
-    # Results are available only after completion.
+    events = []
+
+    # Finalize an expired auction if the scheduler has not done so yet.
+    if (
+        auction.status in ("upcoming", "active")
+        and utc(auction.end_time) <= datetime.now(timezone.utc)
+    ):
+        try:
+            auction = db.session.execute(
+                select(Auction)
+                .where(Auction.id == auction_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            ).scalar_one_or_none()
+
+            if not auction:
+                db.session.rollback()
+                return {"error": "Auction not found"}, 404
+
+            if (
+                auction.status in ("upcoming", "active")
+                and utc(auction.end_time) <= datetime.now(timezone.utc)
+            ):
+                events = finalize_auction(auction)
+                db.session.commit()
+            else:
+                db.session.rollback()
+
+        except Exception:
+            db.session.rollback()
+            raise
+
+        broadcast_events(events)
+
     if auction.status != "completed":
         return {
             "error": "Auction has not been completed yet"
         }, 409
 
-    # Fetch the auction result.
     result = db.session.execute(
         select(AuctionResult).where(
             AuctionResult.auction_id == auction_id
@@ -444,17 +476,17 @@ def get_auction_result(auction_id):
             "error": "Auction result not found"
         }, 404
 
-    # Fetch winner details if the auction received bids.
     winner = None
 
     if result.winner_id is not None:
         winner_user = db.session.get(User, result.winner_id)
 
-        winner = {
-            "id": winner_user.id,
-            "username": winner_user.username,
-            "full_name": winner_user.full_name
-        }
+        if winner_user:
+            winner = {
+                "id": winner_user.id,
+                "username": winner_user.username,
+                "full_name": winner_user.full_name
+            }
 
     return {
         "auction_id": auction_id,

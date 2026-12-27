@@ -61,6 +61,32 @@
       timeout: 5s
       retries: 10
       start_period: 30s
+  scheduler:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["python", "-m", "app.scheduler.runner"]
+    environment:
+      SECRET_KEY: ${SECRET_KEY}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: ${REDIS_URL}
+      RATELIMIT_STORAGE_URI: ${RATELIMIT_STORAGE_URI}
+      UPLOAD_DIR: ${UPLOAD_DIR}
+      REFRESH_COOKIE_SECURE: ${REFRESH_COOKIE_SECURE}
+      FRONTEND_ORIGINS: ${FRONTEND_ORIGINS}
+      FRONTEND_URL: ${FRONTEND_URL}
+      MAIL_SERVER: ${MAIL_SERVER:-}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USE_TLS: ${MAIL_USE_TLS:-true}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_DEFAULT_SENDER: ${MAIL_DEFAULT_SENDER:-}
+      MAIL_SUPPRESS_SEND: ${MAIL_SUPPRESS_SEND:-false}
+    depends_on:
+      backend:
+        condition: service_healthy
 
   web:
     build:

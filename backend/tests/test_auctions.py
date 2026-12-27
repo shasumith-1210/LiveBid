@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from app.extensions import db
-from app.models import Auction, AuctionResult, User
+from app.models import Auction, AuctionResult, User, Notification
 
 def register_and_login(client, username, email):
     client.post("/api/auth/register", json={
@@ -381,3 +381,156 @@ def test_get_auction_result_without_bids(client):
     assert response.status_code == 200
     assert response.json["winner"] is None
     assert response.json["final_price"] is None
+
+
+def test_expired_auction_result_finalizes_and_notifies_once(client):
+    seller_headers = register_and_login(
+        client, "auto_result_seller", "auto_result_seller@example.com"
+    )
+    first_bidder_headers = register_and_login(
+        client, "auto_result_bidder1", "auto_result_bidder1@example.com"
+    )
+    second_bidder_headers = register_and_login(
+        client, "auto_result_bidder2", "auto_result_bidder2@example.com"
+    )
+
+    create_response = create_test_auction(client, seller_headers)
+    assert create_response.status_code == 201
+    auction_id = create_response.json["auction"]["id"]
+
+    with client.application.app_context():
+        auction = db.session.get(Auction, auction_id)
+        now = datetime.now(timezone.utc)
+        auction.status = "active"
+        auction.start_time = now - timedelta(minutes=5)
+        auction.end_time = now + timedelta(hours=1)
+        db.session.commit()
+
+    first_bid = client.post(
+        f"/api/auctions/{auction_id}/bids",
+        json={"amount": "50500.00"},
+        headers=first_bidder_headers
+    )
+    assert first_bid.status_code in (200, 201), first_bid.get_json()
+
+    second_bid = client.post(
+        f"/api/auctions/{auction_id}/bids",
+        json={"amount": "51500.00"},
+        headers=second_bidder_headers
+    )
+    assert second_bid.status_code in (200, 201), second_bid.get_json()
+
+    with client.application.app_context():
+        auction = db.session.get(Auction, auction_id)
+        auction.end_time = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db.session.commit()
+
+    result_response = client.get(
+        f"/api/auctions/{auction_id}/result"
+    )
+
+    assert result_response.status_code == 200, result_response.get_json()
+    assert result_response.json["status"] == "completed"
+    assert result_response.json["winner"]["username"] == "auto_result_bidder2"
+    assert float(result_response.json["final_price"]) == 51500.00
+
+    with client.application.app_context():
+        auction = db.session.get(Auction, auction_id)
+        assert auction.status == "completed"
+
+        notifications = db.session.execute(
+            db.select(Notification).where(
+                Notification.auction_id == auction_id
+            )
+        ).scalars().all()
+
+        notification_types = {
+            notification.user_id: notification.notification_type
+            for notification in notifications
+        }
+
+        seller_id = auction.seller_id
+        first_bidder_id = db.session.execute(
+            db.select(User.id).where(
+                User.username == "auto_result_bidder1"
+            )
+        ).scalar_one()
+        second_bidder_id = db.session.execute(
+            db.select(User.id).where(
+                User.username == "auto_result_bidder2"
+            )
+        ).scalar_one()
+
+        assert notification_types[seller_id] == "auction_ended"
+        assert notification_types[first_bidder_id] == "auction_lost"
+        assert notification_types[second_bidder_id] == "auction_won"
+        assert len(notifications) == 6
+
+    repeated_response = client.get(
+        f"/api/auctions/{auction_id}/result"
+    )
+    assert repeated_response.status_code == 200
+
+    with client.application.app_context():
+        notifications_after_repeat = db.session.execute(
+            db.select(Notification).where(
+                Notification.auction_id == auction_id
+            )
+        ).scalars().all()
+
+        results = db.session.execute(
+            db.select(AuctionResult).where(
+                AuctionResult.auction_id == auction_id
+            )
+        ).scalars().all()
+
+        assert len(notifications_after_repeat) == 6
+        assert len(results) == 1
+
+
+def test_expired_auction_result_finalizes_without_bids(client):
+    seller_headers = register_and_login(
+        client, "auto_empty_seller", "auto_empty_seller@example.com"
+    )
+
+    create_response = create_test_auction(client, seller_headers)
+    assert create_response.status_code == 201
+    auction_id = create_response.json["auction"]["id"]
+
+    with client.application.app_context():
+        auction = db.session.get(Auction, auction_id)
+        now = datetime.now(timezone.utc)
+        auction.status = "active"
+        auction.start_time = now - timedelta(minutes=5)
+        auction.end_time = now - timedelta(minutes=1)
+        seller_id = auction.seller_id
+        db.session.commit()
+
+    response = client.get(
+        f"/api/auctions/{auction_id}/result"
+    )
+
+    assert response.status_code == 200, response.get_json()
+    assert response.json["status"] == "completed"
+    assert response.json["winner"] is None
+    assert response.json["final_price"] is None
+
+    with client.application.app_context():
+        auction_result = db.session.execute(
+            db.select(AuctionResult).where(
+                AuctionResult.auction_id == auction_id
+            )
+        ).scalar_one()
+
+        notifications = db.session.execute(
+            db.select(Notification).where(
+                Notification.auction_id == auction_id
+            )
+        ).scalars().all()
+
+        assert auction_result.winner_id is None
+        assert auction_result.final_price is None
+        assert len(notifications) == 1
+        assert notifications[0].user_id == seller_id
+        assert notifications[0].notification_type == "auction_ended"
+        assert "without any bids" in notifications[0].message
