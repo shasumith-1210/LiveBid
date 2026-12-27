@@ -11,6 +11,17 @@ class Config:
     SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL")
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
+    # Anti-sniping protection
+    ANTI_SNIPE_TRIGGER_SECONDS = int(
+        os.getenv("ANTI_SNIPE_TRIGGER_SECONDS", "30")
+    )
+    ANTI_SNIPE_EXTENSION_SECONDS = int(
+        os.getenv("ANTI_SNIPE_EXTENSION_SECONDS", "120")
+    )
+    ANTI_SNIPE_MAX_TOTAL_EXTENSION_SECONDS = int(
+        os.getenv("ANTI_SNIPE_MAX_TOTAL_EXTENSION_SECONDS", "600")
+    )
+
     # Redis configuration
     REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
     RATELIMIT_STORAGE_URI = (

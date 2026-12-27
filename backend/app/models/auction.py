@@ -58,6 +58,13 @@ class Auction(db.Model):
         index=True
     )
 
+    total_extension_seconds = db.Column(
+        db.Integer,
+        nullable=False,
+        default=0,
+        server_default="0"
+    )
+
     status = db.Column(
         db.String(20),
         nullable=False,

@@ -1,7 +1,8 @@
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
+from flask import current_app
 from sqlalchemy import select
 
 from ..extensions import db, socketio
@@ -19,8 +20,8 @@ def place_bid(auction_id, bidder_id, amount):
     """
     Place a bid safely using PostgreSQL row-level locking.
 
-    The auction row is locked until the transaction commits,
-    preventing simultaneous bids from updating the same auction.
+    The auction row remains locked until commit. A valid bid close to
+    the deadline may extend the auction, subject to the configured cap.
     """
     bidder = db.session.get(User, bidder_id)
 
@@ -103,6 +104,41 @@ def place_bid(auction_id, bidder_id, amount):
         auction.highest_bid = bid_amount
         auction.highest_bidder_id = bidder_id
 
+        # Apply anti-sniping only after the bid has passed validation.
+        trigger_seconds = max(
+            0, current_app.config["ANTI_SNIPE_TRIGGER_SECONDS"]
+        )
+        extension_seconds = max(
+            0, current_app.config["ANTI_SNIPE_EXTENSION_SECONDS"]
+        )
+        maximum_extension = max(
+            0,
+            current_app.config["ANTI_SNIPE_MAX_TOTAL_EXTENSION_SECONDS"]
+        )
+
+        total_extension = int(auction.total_extension_seconds or 0)
+        applied_extension = 0
+        remaining_seconds = (end_time - now).total_seconds()
+
+        if (
+            remaining_seconds <= trigger_seconds
+            and extension_seconds > 0
+            and total_extension < maximum_extension
+        ):
+            applied_extension = min(
+                extension_seconds,
+                maximum_extension - total_extension
+            )
+
+            end_time += timedelta(seconds=applied_extension)
+            auction.end_time = end_time
+            auction.total_extension_seconds = (
+                total_extension + applied_extension
+            )
+
+        total_extension = int(auction.total_extension_seconds or 0)
+        end_time_iso = end_time.isoformat()
+
         # Notify the previous highest bidder if they have been outbid.
         if (
             previous_bidder_id is not None
@@ -127,6 +163,19 @@ def place_bid(auction_id, bidder_id, amount):
             message=seller_message
         ))
 
+        # Capture values before commit expires ORM objects.
+        auction_id_value = auction.id
+        bid_id_value = bid.id
+        seller_id_value = auction.seller_id
+        auction_title = auction.title
+        bid_amount_value = str(bid.amount)
+        highest_bid = str(auction.highest_bid)
+        highest_bidder_id = auction.highest_bidder_id
+        minimum_next_bid = str(
+            auction.highest_bid + auction.minimum_increment
+        )
+
+        # Save the bid and any deadline extension atomically.
         db.session.commit()
 
         # Broadcast events only after the database transaction commits.
@@ -134,31 +183,31 @@ def place_bid(auction_id, bidder_id, amount):
             socketio.emit(
                 "bid_update",
                 {
-                    "auction_id": auction.id,
-                    "bid_id": bid.id,
-                    "amount": str(bid.amount),
-                    "highest_bid": str(auction.highest_bid),
-                    "highest_bidder_id": auction.highest_bidder_id,
-                    "minimum_next_bid": str(
-                        auction.highest_bid + auction.minimum_increment
-                    )
+                    "auction_id": auction_id_value,
+                    "bid_id": bid_id_value,
+                    "amount": bid_amount_value,
+                    "highest_bid": highest_bid,
+                    "highest_bidder_id": highest_bidder_id,
+                    "minimum_next_bid": minimum_next_bid,
+                    "end_time": end_time_iso,
+                    "auction_extended": applied_extension > 0,
+                    "extension_seconds": applied_extension,
+                    "total_extension_seconds": total_extension
                 },
-                room=f"auction_{auction.id}"
+                room=f"auction_{auction_id_value}"
             )
 
-            # Send an instant notification to the seller.
             socketio.emit(
                 "new_bid_notification",
                 {
-                    "auction_id": auction.id,
-                    "bid_id": bid.id,
+                    "auction_id": auction_id_value,
+                    "bid_id": bid_id_value,
                     "message": seller_message,
-                    "amount": str(bid.amount)
+                    "amount": bid_amount_value
                 },
-                room=f"user_{auction.seller_id}"
+                room=f"user_{seller_id_value}"
             )
 
-            # Send an instant notification to the previous bidder.
             if (
                 previous_bidder_id is not None
                 and previous_bidder_id != bidder_id
@@ -166,10 +215,10 @@ def place_bid(auction_id, bidder_id, amount):
                 socketio.emit(
                     "outbid_notification",
                     {
-                        "auction_id": auction.id,
-                        "bid_id": bid.id,
-                        "message": f"You have been outbid on '{auction.title}'.",
-                        "new_highest_bid": str(auction.highest_bid)
+                        "auction_id": auction_id_value,
+                        "bid_id": bid_id_value,
+                        "message": f"You have been outbid on '{auction_title}'.",
+                        "new_highest_bid": highest_bid
                     },
                     room=f"user_{previous_bidder_id}"
                 )
@@ -177,20 +226,22 @@ def place_bid(auction_id, bidder_id, amount):
         except Exception:
             logger.exception(
                 "Socket.IO broadcast failed for auction %s, bid %s",
-                auction.id,
-                bid.id
+                auction_id_value,
+                bid_id_value
             )
 
         return {
-            "bid_id": bid.id,
-            "auction_id": auction.id,
+            "bid_id": bid_id_value,
+            "auction_id": auction_id_value,
             "bidder_id": bidder_id,
-            "amount": str(bid.amount),
-            "highest_bid": str(auction.highest_bid),
-            "highest_bidder_id": auction.highest_bidder_id,
-            "minimum_next_bid": str(
-                auction.highest_bid + auction.minimum_increment
-            )
+            "amount": bid_amount_value,
+            "highest_bid": highest_bid,
+            "highest_bidder_id": highest_bidder_id,
+            "minimum_next_bid": minimum_next_bid,
+            "end_time": end_time_iso,
+            "auction_extended": applied_extension > 0,
+            "extension_seconds": applied_extension,
+            "total_extension_seconds": total_extension
         }
 
     except BidError:

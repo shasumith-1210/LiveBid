@@ -244,3 +244,189 @@ def test_unverified_bidder_cannot_place_bid(client):
 
     assert response.status_code == 403
     assert response.json["code"] == "EMAIL_NOT_VERIFIED"
+
+
+def test_anti_sniping_extends_auction_by_two_minutes(client):
+    seller = register_and_login(
+        client, "anti_seller1", "anti_seller1@example.com"
+    )
+    bidder = register_and_login(
+        client, "anti_bidder1", "anti_bidder1@example.com"
+    )
+    auction_id = create_active_auction(client, seller)
+
+    with client.application.app_context():
+        auction = db.session.get(Auction, auction_id)
+        auction.end_time = datetime.now(timezone.utc) + timedelta(seconds=20)
+        db.session.commit()
+        db.session.refresh(auction)
+        original_end = auction.end_time
+
+    response = place_bid(client, auction_id, bidder, "1000.00")
+
+    assert response.status_code == 201
+    result = response.json["bid"]
+    assert result["auction_extended"] is True
+    assert result["extension_seconds"] == 120
+    assert result["total_extension_seconds"] == 120
+
+    with client.application.app_context():
+        auction = db.session.get(Auction, auction_id)
+        db.session.refresh(auction)
+        assert abs(
+            (auction.end_time - original_end).total_seconds() - 120
+        ) < 1
+        assert auction.total_extension_seconds == 120
+
+
+def test_anti_sniping_does_not_extend_outside_trigger_window(client):
+    seller = register_and_login(
+        client, "anti_seller2", "anti_seller2@example.com"
+    )
+    bidder = register_and_login(
+        client, "anti_bidder2", "anti_bidder2@example.com"
+    )
+    auction_id = create_active_auction(client, seller)
+
+    with client.application.app_context():
+        auction = db.session.get(Auction, auction_id)
+        auction.end_time = datetime.now(timezone.utc) + timedelta(minutes=5)
+        db.session.commit()
+
+    response = place_bid(client, auction_id, bidder, "1000.00")
+
+    assert response.status_code == 201
+    result = response.json["bid"]
+    assert result["auction_extended"] is False
+    assert result["extension_seconds"] == 0
+    assert result["total_extension_seconds"] == 0
+
+    with client.application.app_context():
+        auction = db.session.get(Auction, auction_id)
+        assert auction.total_extension_seconds == 0
+
+
+def test_anti_sniping_respects_remaining_extension_cap(client):
+    seller = register_and_login(
+        client, "anti_seller3", "anti_seller3@example.com"
+    )
+    bidder = register_and_login(
+        client, "anti_bidder3", "anti_bidder3@example.com"
+    )
+    auction_id = create_active_auction(client, seller)
+
+    with client.application.app_context():
+        auction = db.session.get(Auction, auction_id)
+        auction.end_time = datetime.now(timezone.utc) + timedelta(seconds=20)
+        auction.total_extension_seconds = 540
+        db.session.commit()
+        db.session.refresh(auction)
+        original_end = auction.end_time
+
+    response = place_bid(client, auction_id, bidder, "1000.00")
+
+    assert response.status_code == 201
+    result = response.json["bid"]
+    assert result["auction_extended"] is True
+    assert result["extension_seconds"] == 60
+    assert result["total_extension_seconds"] == 600
+
+    with client.application.app_context():
+        auction = db.session.get(Auction, auction_id)
+        db.session.refresh(auction)
+        assert abs(
+            (auction.end_time - original_end).total_seconds() - 60
+        ) < 1
+        assert auction.total_extension_seconds == 600
+
+
+def test_anti_sniping_does_not_extend_after_cap_is_reached(client):
+    seller = register_and_login(
+        client, "anti_seller4", "anti_seller4@example.com"
+    )
+    bidder = register_and_login(
+        client, "anti_bidder4", "anti_bidder4@example.com"
+    )
+    auction_id = create_active_auction(client, seller)
+
+    with client.application.app_context():
+        auction = db.session.get(Auction, auction_id)
+        auction.end_time = datetime.now(timezone.utc) + timedelta(seconds=20)
+        auction.total_extension_seconds = 600
+        db.session.commit()
+
+    response = place_bid(client, auction_id, bidder, "1000.00")
+
+    assert response.status_code == 201
+    result = response.json["bid"]
+    assert result["auction_extended"] is False
+    assert result["extension_seconds"] == 0
+    assert result["total_extension_seconds"] == 600
+
+    with client.application.app_context():
+        auction = db.session.get(Auction, auction_id)
+        assert auction.total_extension_seconds == 600
+
+
+def test_rejected_bid_does_not_extend_auction(client):
+    seller = register_and_login(
+        client, "anti_seller5", "anti_seller5@example.com"
+    )
+    first_bidder = register_and_login(
+        client, "anti_bidder5", "anti_bidder5@example.com"
+    )
+    second_bidder = register_and_login(
+        client, "anti_bidder6", "anti_bidder6@example.com"
+    )
+    auction_id = create_active_auction(client, seller)
+
+    first_response = place_bid(
+        client, auction_id, first_bidder, "1200.00"
+    )
+    assert first_response.status_code == 201
+
+    with client.application.app_context():
+        auction = db.session.get(Auction, auction_id)
+        auction.end_time = datetime.now(timezone.utc) + timedelta(seconds=20)
+        db.session.commit()
+        db.session.refresh(auction)
+        original_end = auction.end_time
+
+    rejected_response = place_bid(
+        client, auction_id, second_bidder, "1100.00"
+    )
+
+    assert rejected_response.status_code == 400
+
+    with client.application.app_context():
+        auction = db.session.get(Auction, auction_id)
+        db.session.refresh(auction)
+        assert auction.end_time == original_end
+        assert auction.total_extension_seconds == 0
+
+
+def test_expired_auction_bid_is_rejected_without_extension(client):
+    seller = register_and_login(
+        client, "expired_seller", "expired_seller@example.com"
+    )
+    bidder = register_and_login(
+        client, "expired_bidder", "expired_bidder@example.com"
+    )
+    auction_id = create_active_auction(client, seller)
+
+    with client.application.app_context():
+        auction = db.session.get(Auction, auction_id)
+        auction.end_time = datetime.now(timezone.utc) - timedelta(seconds=5)
+        db.session.commit()
+        original_end = auction.end_time
+
+    response = place_bid(client, auction_id, bidder, "1000.00")
+
+    assert response.status_code == 400
+
+    with client.application.app_context():
+        auction = db.session.get(Auction, auction_id)
+        db.session.refresh(auction)
+        assert auction.end_time == original_end
+        assert auction.total_extension_seconds == 0
+        assert auction.highest_bid is None
