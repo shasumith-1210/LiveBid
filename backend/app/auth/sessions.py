@@ -37,11 +37,21 @@ def issue(response, user_id, family, expires=None):
     return response
 
 
+
 def revoke(family):
-    db.session.execute(update(RefreshToken).where(
-        RefreshToken.family == family, RefreshToken.revoked_at.is_(None)).values(revoked_at=now()))
+    db.session.execute(
+        update(RefreshToken)
+        .where(
+            RefreshToken.family == family,
+            RefreshToken.revoked_at.is_(None),
+        )
+        .values(revoked_at=now())
+    )
     db.session.commit()
 
+    # Disconnect sockets only after the revocation is committed.
+    from ..sockets.events import disconnect_session_sockets
+    disconnect_session_sockets(family)
 
 def current():
     """Return (row, error). The CSRF header must match the value bound to the cookie."""

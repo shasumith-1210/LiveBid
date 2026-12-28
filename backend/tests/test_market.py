@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from flask_jwt_extended import create_refresh_token
 from app.extensions import db, socketio
 from app.models import Auction, Bid, User
 from app.scheduler.service import process_auctions
@@ -152,9 +153,17 @@ def test_socket_live_updates_and_signed_out_token(client, app):
     live.emit("join_auction", {"auction_id": number}, callback=True)
     bid(client, number, amy, "100")
     assert any(e["name"] == "bid_update" for e in live.get_received())
-    live.disconnect()
     csrf = client.get("/api/auth/csrf").get_json()["csrf_token"]
-    client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf})
+    response = client.post(
+        "/api/auth/logout",
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 200
+
+    # Logout must disconnect an already-connected socket.
+    assert not live.is_connected()
+
+    # The revoked access token must not reconnect.
     assert not socketio.test_client(app, auth={"token": token}).is_connected()
 
 
@@ -184,3 +193,23 @@ def test_concurrent_bidding(client, app):
     amounts = [b.amount for b in Bid.query.order_by(Bid.id).all()]
     assert all(later >= earlier + 10 for earlier, later in zip(amounts, amounts[1:]))
     assert db.session.get(Auction, number).highest_bid == amounts[-1]
+
+def test_socket_rejects_refresh_type_jwt(client, app):
+
+    headers = user(client, "socket_refresh_test")
+
+    with app.app_context():
+        account = User.query.filter_by(
+            username="socket_refresh_test"
+        ).first()
+
+        refresh_jwt = create_refresh_token(
+            identity=str(account.id)
+        )
+
+    live = socketio.test_client(
+        app,
+        auth={"token": refresh_jwt}
+    )
+
+    assert not live.is_connected()

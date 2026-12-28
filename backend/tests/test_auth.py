@@ -200,6 +200,8 @@ def test_profile_rejects_duplicate_email(client):
 
 
 def test_change_password(client):
+    from app.models import RefreshToken
+
     register_verified(client, {
         "username": "passworduser",
         "email": "password@example.com",
@@ -207,29 +209,49 @@ def test_change_password(client):
         "full_name": "Password User"
     })
 
+    # Create the original session.
     login = client.post("/api/auth/login", json={
         "identifier": "passworduser",
         "password": "TestPass123!"
     })
+    assert login.status_code == 200
 
-    headers = {"Authorization": f"Bearer {login.json['access_token']}"}
+    old_access_token = login.json["access_token"]
+    old_headers = {"Authorization": f"Bearer {old_access_token}"}
 
-    response = client.post("/api/auth/change-password", headers=headers, json={
+    with client.application.app_context():
+        original_sessions = RefreshToken.query.all()
+        assert original_sessions
+        assert any(session.revoked_at is None for session in original_sessions)
+
+    # Change the password.
+    response = client.post("/api/auth/change-password", headers=old_headers, json={
         "current_password": "TestPass123!",
         "new_password": "NewPass123!"
     })
-
     assert response.status_code == 200
 
+    # Existing access token must no longer work.
+    assert client.get("/api/auth/me", headers=old_headers).status_code == 401
+
+    # Existing refresh session must also be revoked.
+    with client.application.app_context():
+        sessions = RefreshToken.query.all()
+        assert sessions
+        assert all(session.revoked_at is not None for session in sessions)
+
+    # Old password must no longer work.
     assert client.post("/api/auth/login", json={
         "identifier": "passworduser",
         "password": "TestPass123!"
     }).status_code == 401
 
+    # New password must work.
     assert client.post("/api/auth/login", json={
         "identifier": "passworduser",
         "password": "NewPass123!"
     }).status_code == 200
+
 def test_changing_email_requires_verification_and_revokes_sessions(
     client, monkeypatch
 ):

@@ -6,6 +6,7 @@ from sqlalchemy import func
 
 from ..extensions import db
 from ..auth.roles import admin_required
+from ..sockets.events import disconnect_user_sockets
 from ..models import Auction, Bid, RefreshToken, User
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/api/admin")
@@ -96,6 +97,9 @@ def update_user_status(user_id):
     except Exception:
         db.session.rollback()
         raise
+
+    if not is_active:
+        disconnect_user_sockets(user.id)
 
     return {
         "message": "User account activated" if is_active else "User account suspended",

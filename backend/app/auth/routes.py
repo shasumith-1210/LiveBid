@@ -15,6 +15,7 @@ from ..extensions import db, limiter
 from ..models import (User, RefreshToken, PasswordResetToken, EmailVerificationToken,)
 from . import sessions
 from .email_service import (send_password_reset_email, send_verification_email,)
+from ..sockets.events import disconnect_user_sockets
 
 
 def read_strings(*names):
@@ -429,6 +430,8 @@ def update_profile():
         return {"error": "Username or email already exists"}, 409
 
     if email_changed:
+        disconnect_user_sockets(user.id)
+
         try:
             send_verification_email(user.email, verification_url)
         except Exception:
@@ -481,7 +484,18 @@ def change_password():
         return {"error": "New password must be different"}, 400
 
     user.set_password(new_password)
+
+    db.session.execute(
+        update(RefreshToken)
+        .where(
+            RefreshToken.user_id == user.id,
+            RefreshToken.revoked_at.is_(None)
+        )
+        .values(revoked_at=datetime.now(timezone.utc))
+    )
+
     db.session.commit()
+    disconnect_user_sockets(user.id)
 
     return {"message": "Password changed successfully"}, 200
 
@@ -608,6 +622,7 @@ def reset_password():
     )
 
     db.session.commit()
+    disconnect_user_sockets(user.id)
 
     response = jsonify(message="Password reset successfully. Please sign in.")
     response.headers["Cache-Control"] = "no-store"
