@@ -57,6 +57,9 @@ def place_bid(auction_id, bidder_id, amount):
         if not auction:
             raise BidError("Auction not found")
 
+        if auction.deleted_at is not None:
+            raise BidError("Auction is no longer available")
+
         if auction.seller_id == bidder_id:
             raise BidError("Sellers cannot bid on their own auctions")
 

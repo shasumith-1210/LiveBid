@@ -1,63 +1,135 @@
 ﻿import React, { useCallback, useEffect, useState } from 'react';
-import { api } from '../api/client';
+import { api, BASE } from '../api/client';
+import './AdminPage.css';
 
-const cardStyle = {
-  background: '#fff',
-  border: '1px solid #e5e7eb',
-  borderRadius: 12,
-  padding: 20,
+const dateText = value => value ? new Date(value).toLocaleString() : '—';
+
+const moneyText = (value, currency = 'INR') => {
+  if (value == null) return '—';
+  return `${currency} ${Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 };
 
-const buttonStyle = {
-  border: '1px solid #d1d5db',
-  borderRadius: 7,
-  padding: '7px 12px',
-  cursor: 'pointer',
-  background: '#fff',
+const imageUrl = auction => {
+  if (!auction?.image_url) return '';
+  return /^https?:\/\//i.test(auction.image_url)
+    ? auction.image_url
+    : `${BASE}${auction.image_url}`;
 };
+
+const statusLabel = auction => {
+  if (auction.deleted_at) return 'Deleted';
+  return ({
+    active: 'Live',
+    upcoming: 'Upcoming',
+    completed: 'Completed',
+    cancelled: 'Cancelled',
+  })[String(auction.status || '').toLowerCase()] || auction.status || 'Unknown';
+};
+
+function Status({ auction }) {
+  const label = statusLabel(auction);
+  const type = auction.deleted_at
+    ? 'deleted'
+    : String(auction.status || '').toLowerCase();
+
+  return <span className={`admin-status ${type}`}>{label}</span>;
+}
+
+function AuctionImage({ auction, large = false }) {
+  const [failed, setFailed] = useState(false);
+  const src = imageUrl(auction);
+
+  if (!src || failed) {
+    return (
+      <div className={`admin-auction-image admin-image-placeholder ${large ? 'large' : ''}`}>
+        <span>LIVEBID</span>
+        <strong>{auction?.title?.slice(0, 1)?.toUpperCase() || '?'}</strong>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      className={`admin-auction-image ${large ? 'large' : ''}`}
+      src={src}
+      alt={auction?.title || 'Auction item'}
+      onError={() => setFailed(true)}
+    />
+  );
+}
 
 export default function AdminPage() {
   const [overview, setOverview] = useState(null);
   const [users, setUsers] = useState([]);
-  const [pagination, setPagination] = useState({
+  const [userPagination, setUserPagination] = useState({
     page: 1, per_page: 20, total: 0, pages: 1,
   });
+
+  const [auctions, setAuctions] = useState([]);
+  const [auctionPagination, setAuctionPagination] = useState({
+    page: 1, per_page: 20, total: 0, pages: 1,
+  });
+  const [auctionPage, setAuctionPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [searchInput, setSearchInput] = useState('');
+  const [includeDeleted, setIncludeDeleted] = useState(true);
+  const [selected, setSelected] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const loadData = useCallback(async (page = 1) => {
+  const loadAuctions = useCallback(async (
+    page = 1,
+    term = search,
+    showDeleted = includeDeleted
+  ) => {
+    const params = new URLSearchParams({
+      page: String(page),
+      per_page: '20',
+      include_deleted: String(showDeleted),
+    });
+
+    if (term.trim()) params.set('search', term.trim());
+
+    const result = await api(`/api/admin/auctions?${params}`);
+    setAuctions(result.auctions || []);
+    setAuctionPagination(result.pagination);
+    setAuctionPage(page);
+  }, [search, includeDeleted]);
+
+  const loadData = useCallback(async (userPage = 1) => {
     setLoading(true);
     setError('');
 
     try {
-      const [stats, result] = await Promise.all([
+      const [stats, userResult] = await Promise.all([
         api('/api/admin/overview'),
-        api(`/api/admin/users?page=${page}&per_page=20`),
+        api(`/api/admin/users?page=${userPage}&per_page=20`),
       ]);
 
       setOverview(stats);
-      setUsers(result.users);
-      setPagination(result.pagination);
+      setUsers(userResult.users || []);
+      setUserPagination(userResult.pagination);
+      await loadAuctions(auctionPage);
     } catch (e) {
       setError(e.message || 'Unable to load admin dashboard.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadAuctions, auctionPage]);
 
   useEffect(() => {
     loadData(1);
-  }, [loadData]);
+  }, []);
 
   async function changeStatus(user) {
     const nextStatus = !user.is_active;
     const action = nextStatus ? 'restore' : 'suspend';
 
-    if (!window.confirm(`Are you sure you want to ${action} ${user.username}?`)) {
-      return;
-    }
+    if (!window.confirm(`Are you sure you want to ${action} ${user.username}?`)) return;
 
     setBusyId(user.id);
     setError('');
@@ -70,7 +142,10 @@ export default function AdminPage() {
       });
 
       setNotice(`${user.username} has been ${nextStatus ? 'restored' : 'suspended'}.`);
-      await loadData(pagination.page);
+
+      const result = await api(`/api/admin/users?page=${userPagination.page}&per_page=20`);
+      setUsers(result.users || []);
+      setUserPagination(result.pagination);
     } catch (e) {
       setError(e.message || 'Unable to update account.');
     } finally {
@@ -78,131 +153,442 @@ export default function AdminPage() {
     }
   }
 
+  async function openAuction(auction) {
+    setSelected(null);
+    setDetailLoading(true);
+    setError('');
+
+    try {
+      const result = await api(`/api/admin/auctions/${auction.id}`);
+      setSelected(result.auction);
+    } catch (e) {
+      setError(e.message || 'Unable to load auction details.');
+    } finally {
+      setDetailLoading(false);
+    }
+  }
+
+  async function deleteAuction(auction) {
+    if (!window.confirm(
+      `Delete "${auction.title}" from the marketplace? Its bids and history will be retained for records.`
+    )) return;
+
+    setBusyId(auction.id);
+    setError('');
+    setNotice('');
+
+    try {
+      await api(`/api/admin/auctions/${auction.id}/soft-delete`, {
+        method: 'DELETE',
+      });
+
+      setNotice(`"${auction.title}" has been deleted from the marketplace. Its records are retained.`);
+
+      await loadAuctions(auctionPage);
+
+      if (selected?.id === auction.id) {
+        const result = await api(`/api/admin/auctions/${auction.id}`);
+        setSelected(result.auction);
+      }
+
+      const stats = await api('/api/admin/overview');
+      setOverview(stats);
+    } catch (e) {
+      setError(e.message || 'Unable to delete auction.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function applySearch(e) {
+    e.preventDefault();
+    setSearch(searchInput);
+    setLoading(true);
+    setError('');
+
+    try {
+      await loadAuctions(1, searchInput, includeDeleted);
+    } catch (e) {
+      setError(e.message || 'Unable to search auctions.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function toggleDeleted(value) {
+    setIncludeDeleted(value);
+    setLoading(true);
+    setError('');
+
+    try {
+      await loadAuctions(1, search, value);
+    } catch (e) {
+      setError(e.message || 'Unable to filter auctions.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function changeAuctionPage(nextPage) {
+    setLoading(true);
+    setError('');
+
+    try {
+      await loadAuctions(nextPage);
+    } catch (e) {
+      setError(e.message || 'Unable to load auctions.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
   return (
-    <section style={{ padding: '28px 0 48px' }}>
-      <div style={{
-        display: 'flex', justifyContent: 'space-between',
-        alignItems: 'center', flexWrap: 'wrap', gap: 12,
-        marginBottom: 24,
-      }}>
+    <section className="admin-page">
+      <div className="admin-heading">
         <div>
-          <h1 style={{ margin: 0 }}>Admin dashboard</h1>
-          <p style={{ color: '#64748b', marginBottom: 0 }}>
-            Platform overview and user management
-          </p>
+          <span className="admin-eyebrow">LIVEBID CONTROL CENTER</span>
+          <h1>Admin dashboard</h1>
+          <p>Manage your marketplace, monitor auctions and oversee users.</p>
         </div>
-        <button style={buttonStyle} onClick={() => loadData(pagination.page)} disabled={loading}>
-          Refresh
+        <button
+          className="admin-btn admin-btn-dark"
+          onClick={() => loadData(userPagination.page)}
+          disabled={loading}
+        >
+          <span>↻</span> Refresh dashboard
         </button>
       </div>
 
-      {error && (
-        <div role="alert" style={{
-          padding: 12, marginBottom: 16, borderRadius: 8,
-          background: '#fef2f2', color: '#991b1b',
-        }}>
-          {error}
-        </div>
-      )}
+      {error && <div className="admin-alert error" role="alert">{error}</div>}
+      {notice && <div className="admin-alert success" role="status">{notice}</div>}
 
-      {notice && (
-        <div role="status" style={{
-          padding: 12, marginBottom: 16, borderRadius: 8,
-          background: '#f0fdf4', color: '#166534',
-        }}>
-          {notice}
-        </div>
-      )}
-
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
-        gap: 14,
-        marginBottom: 28,
-      }}>
+      <div className="admin-metrics">
         {[
-          ['Total users', overview?.total_users],
-          ['Total auctions', overview?.total_auctions],
-          ['Active auctions', overview?.active_auctions],
-          ['Total bids', overview?.total_bids],
-        ].map(([label, value]) => (
-          <div key={label} style={cardStyle}>
-            <div style={{ color: '#64748b', fontSize: 14 }}>{label}</div>
-            <div style={{ fontSize: 30, fontWeight: 700, marginTop: 8 }}>
-              {loading && value === undefined ? '—' : (value ?? 0).toLocaleString()}
+          { label: 'Total users', value: overview?.total_users, icon: '♙', tone: 'green' },
+          { label: 'Total auctions', value: overview?.total_auctions, icon: '◇', tone: 'gold' },
+          { label: 'Active auctions', value: overview?.active_auctions, icon: '↗', tone: 'blue' },
+          { label: 'Total bids', value: overview?.total_bids, icon: '⇧', tone: 'purple' },
+        ].map(item => (
+          <div className="admin-metric" key={item.label}>
+            <div className={`admin-metric-icon ${item.tone}`}>{item.icon}</div>
+            <div>
+              <span>{item.label}</span>
+              <strong>
+                {loading && item.value === undefined
+                  ? '—'
+                  : (item.value ?? 0).toLocaleString()}
+              </strong>
             </div>
           </div>
         ))}
       </div>
 
-      <div style={{ ...cardStyle, padding: 0, overflow: 'hidden' }}>
-        <div style={{
-          padding: 18, borderBottom: '1px solid #e5e7eb',
-          display: 'flex', justifyContent: 'space-between',
-          alignItems: 'center', gap: 12, flexWrap: 'wrap',
-        }}>
-          <h2 style={{ margin: 0, fontSize: 19 }}>User management</h2>
-          <span style={{ color: '#64748b', fontSize: 14 }}>
-            {pagination.total} registered users
+      <section className="admin-panel">
+        <div className="admin-panel-heading">
+          <div>
+            <span className="admin-eyebrow">MARKETPLACE</span>
+            <h2>Platform auctions</h2>
+            <p>View listings, sellers, activity and complete auction records.</p>
+          </div>
+          <span className="admin-count">{auctionPagination.total} auctions</span>
+        </div>
+
+        <form className="admin-toolbar" onSubmit={applySearch}>
+          <input
+            value={searchInput}
+            onChange={e => setSearchInput(e.target.value)}
+            placeholder="Search auction or seller..."
+            aria-label="Search auctions"
+          />
+          <button className="admin-btn admin-btn-primary" type="submit" disabled={loading}>
+            Search
+          </button>
+          <label className="admin-checkbox">
+            <input
+              type="checkbox"
+              checked={includeDeleted}
+              onChange={e => toggleDeleted(e.target.checked)}
+            />
+            <span>Show deleted listings</span>
+          </label>
+        </form>
+
+        {loading ? (
+          <div className="admin-empty">Loading auctions...</div>
+        ) : auctions.length === 0 ? (
+          <div className="admin-empty">
+            <strong>No auctions found</strong>
+            <span>Try changing your search or filter.</span>
+          </div>
+        ) : (
+          <div className="admin-auction-list">
+            {auctions.map(auction => (
+              <article className="admin-auction-row" key={auction.id}>
+                <AuctionImage auction={auction} />
+
+                <div className="admin-auction-main">
+                  <div className="admin-auction-title">
+                    <strong>{auction.title}</strong>
+                    <Status auction={auction} />
+                  </div>
+                  <span className="admin-subtext">
+                    #{auction.id} · {auction.category || 'Uncategorised'}
+                  </span>
+                  <span className="admin-seller-line">
+                    Seller: <strong>{auction.seller?.full_name || auction.seller?.username || '—'}</strong>
+                    {auction.seller?.username && ` (@${auction.seller.username})`}
+                  </span>
+                </div>
+
+                <div className="admin-auction-stat">
+                  <span>BIDS</span>
+                  <strong>{auction.bid_count ?? 0}</strong>
+                </div>
+
+                <div className="admin-auction-stat admin-created">
+                  <span>CREATED</span>
+                  <strong>{dateText(auction.created_at)}</strong>
+                </div>
+
+                <div className="admin-row-actions">
+                  <button
+                    className="admin-btn admin-btn-primary"
+                    onClick={() => openAuction(auction)}
+                  >
+                    View details
+                  </button>
+
+                  {!auction.deleted_at && (
+                    <button
+                      className="admin-btn admin-btn-danger"
+                      disabled={busyId === auction.id}
+                      onClick={() => deleteAuction(auction)}
+                    >
+                      {busyId === auction.id ? 'Deleting...' : 'Delete listing'}
+                    </button>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+
+        <div className="admin-pagination">
+          <span>
+            Page {auctionPagination.page} of {Math.max(1, auctionPagination.pages)}
           </span>
+          <div>
+            <button
+              className="admin-btn admin-btn-light"
+              disabled={loading || auctionPage <= 1}
+              onClick={() => changeAuctionPage(auctionPage - 1)}
+            >
+              Previous
+            </button>
+            <button
+              className="admin-btn admin-btn-light"
+              disabled={loading || auctionPage >= auctionPagination.pages}
+              onClick={() => changeAuctionPage(auctionPage + 1)}
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {detailLoading && <div className="admin-alert">Loading auction details...</div>}
+
+      {selected && (
+        <section className="admin-panel admin-detail-panel">
+          <div className="admin-panel-heading">
+            <div>
+              <span className="admin-eyebrow">AUCTION RECORD #{selected.id}</span>
+              <h2>{selected.title}</h2>
+              <Status auction={selected} />
+            </div>
+            <button
+              className="admin-btn admin-btn-light"
+              onClick={() => setSelected(null)}
+            >
+              Close details
+            </button>
+          </div>
+
+          <div className="admin-detail-hero">
+            <AuctionImage auction={selected} large />
+            <div className="admin-detail-summary">
+              <span className="admin-eyebrow">LISTING INFORMATION</span>
+              <h3>{selected.title}</h3>
+              <p>{selected.description || 'No description provided.'}</p>
+              <div className="admin-detail-tags">
+                <span>{selected.category || 'Uncategorised'}</span>
+                <span>{selected.currency || 'INR'}</span>
+                <span>{selected.bids?.length || 0} bids</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="admin-detail-grid">
+            <div className="admin-info-card">
+              <span className="admin-eyebrow">SELLER</span>
+              <h3>{selected.seller?.full_name || '—'}</h3>
+              <p>@{selected.seller?.username || '—'}</p>
+              <p>{selected.seller?.email || '—'}</p>
+            </div>
+
+            <div className="admin-info-card">
+              <span className="admin-eyebrow">PRICING</span>
+              <div className="admin-info-line">
+                <span>Starting price</span>
+                <strong>{moneyText(selected.starting_price, selected.currency)}</strong>
+              </div>
+              <div className="admin-info-line">
+                <span>Highest bid</span>
+                <strong>{moneyText(selected.highest_bid, selected.currency)}</strong>
+              </div>
+              <div className="admin-info-line">
+                <span>Minimum increment</span>
+                <strong>{moneyText(selected.minimum_increment, selected.currency)}</strong>
+              </div>
+            </div>
+
+            <div className="admin-info-card">
+              <span className="admin-eyebrow">SCHEDULE</span>
+              <div className="admin-info-line">
+                <span>Starts</span>
+                <strong>{dateText(selected.start_time)}</strong>
+              </div>
+              <div className="admin-info-line">
+                <span>Ends</span>
+                <strong>{dateText(selected.end_time)}</strong>
+              </div>
+              <div className="admin-info-line">
+                <span>Created</span>
+                <strong>{dateText(selected.created_at)}</strong>
+              </div>
+              <div className="admin-info-line">
+                <span>Extensions</span>
+                <strong>{selected.total_extension_seconds ?? 0}s</strong>
+              </div>
+            </div>
+          </div>
+
+          {selected.deleted_at && (
+            <div className="admin-alert warning">
+              This listing was deleted on {dateText(selected.deleted_at)}. Its auction and bid records are retained.
+            </div>
+          )}
+
+          {selected.result && (
+            <div className="admin-result-card">
+              <span className="admin-eyebrow">AUCTION RESULT</span>
+              <div className="admin-result-grid">
+                <div><span>Winner</span><strong>{selected.result.winner_username || '—'}</strong></div>
+                <div><span>Final price</span><strong>{moneyText(selected.result.final_price, selected.currency)}</strong></div>
+                <div><span>Completed</span><strong>{dateText(selected.result.completed_at)}</strong></div>
+              </div>
+            </div>
+          )}
+
+          <div className="admin-bid-heading">
+            <div>
+              <span className="admin-eyebrow">ACTIVITY RECORD</span>
+              <h3>Complete bid history</h3>
+            </div>
+            <span className="admin-count">{selected.bids?.length || 0} bids</span>
+          </div>
+
+          {!selected.bids?.length ? (
+            <div className="admin-empty">No bids have been recorded for this auction.</div>
+          ) : (
+            <div className="admin-table-wrap">
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>Bidder</th>
+                    <th>Bid amount</th>
+                    <th>Date and time</th>
+                    <th>Bid ID</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {selected.bids.map(bid => (
+                    <tr key={bid.id}>
+                      <td>
+                        <strong>{bid.bidder_full_name || bid.bidder_username || '—'}</strong>
+                        <small>@{bid.bidder_username || '—'}</small>
+                      </td>
+                      <td className="admin-bid-amount">
+                        {moneyText(bid.amount, selected.currency)}
+                      </td>
+                      <td>{dateText(bid.created_at)}</td>
+                      <td>#{bid.id}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      <section className="admin-panel admin-users-panel">
+        <div className="admin-panel-heading">
+          <div>
+            <span className="admin-eyebrow">ACCOUNTS</span>
+            <h2>User management</h2>
+            <p>Manage platform access and account status.</p>
+          </div>
+          <span className="admin-count">{userPagination.total} registered users</span>
         </div>
 
         {loading ? (
-          <p role="status" style={{ padding: 20 }}>Loading users…</p>
+          <div className="admin-empty">Loading users...</div>
         ) : users.length === 0 ? (
-          <p style={{ padding: 20 }}>No users found.</p>
+          <div className="admin-empty">No users found.</div>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{
-              width: '100%', borderCollapse: 'collapse',
-              textAlign: 'left', minWidth: 650,
-            }}>
+          <div className="admin-table-wrap">
+            <table className="admin-table">
               <thead>
-                <tr style={{ background: '#f8fafc' }}>
-                  {['User', 'Role', 'Verification', 'Status', 'Joined', 'Action'].map(label => (
-                    <th key={label} style={{
-                      padding: 12, fontSize: 13, color: '#475569',
-                      borderBottom: '1px solid #e5e7eb',
-                    }}>
-                      {label}
-                    </th>
-                  ))}
+                <tr>
+                  <th>User</th>
+                  <th>Role</th>
+                  <th>Verification</th>
+                  <th>Status</th>
+                  <th>Joined</th>
+                  <th>Action</th>
                 </tr>
               </thead>
               <tbody>
                 {users.map(user => (
                   <tr key={user.id}>
-                    <td style={{ padding: 12, borderBottom: '1px solid #e5e7eb' }}>
+                    <td>
                       <strong>{user.full_name || user.username}</strong>
-                      <div style={{ color: '#64748b', fontSize: 13 }}>
-                        @{user.username}
-                      </div>
+                      <small>@{user.username}</small>
                     </td>
-                    <td style={{ padding: 12, borderBottom: '1px solid #e5e7eb' }}>
-                      {user.role}
+                    <td><span className="admin-role">{user.role}</span></td>
+                    <td>
+                      <span className={`admin-status ${user.is_verified ? 'active' : 'upcoming'}`}>
+                        {user.is_verified ? 'Verified' : 'Unverified'}
+                      </span>
                     </td>
-                    <td style={{ padding: 12, borderBottom: '1px solid #e5e7eb' }}>
-                      {user.is_verified ? 'Verified' : 'Unverified'}
+                    <td>
+                      <span className={`admin-status ${user.is_active ? 'active' : 'cancelled'}`}>
+                        {user.is_active ? 'Active' : 'Suspended'}
+                      </span>
                     </td>
-                    <td style={{ padding: 12, borderBottom: '1px solid #e5e7eb' }}>
-                      {user.is_active ? 'Active' : 'Suspended'}
-                    </td>
-                    <td style={{ padding: 12, borderBottom: '1px solid #e5e7eb', whiteSpace: 'nowrap' }}>
-                      {user.created_at
-                        ? new Date(user.created_at).toLocaleDateString()
-                        : '—'}
-                    </td>
-                    <td style={{ padding: 12, borderBottom: '1px solid #e5e7eb' }}>
+                    <td>{dateText(user.created_at)}</td>
+                    <td>
                       {user.role === 'admin' ? (
-                        <span style={{ color: '#64748b', fontSize: 13 }}>Protected</span>
+                        <span className="admin-subtext">Protected</span>
                       ) : (
                         <button
-                          style={buttonStyle}
+                          className={`admin-btn ${user.is_active ? 'admin-btn-danger' : 'admin-btn-success'}`}
                           disabled={busyId === user.id}
                           onClick={() => changeStatus(user)}
                         >
                           {busyId === user.id
-                            ? 'Saving…'
+                            ? 'Saving...'
                             : user.is_active ? 'Suspend' : 'Restore'}
                         </button>
                       )}
@@ -214,32 +600,28 @@ export default function AdminPage() {
           </div>
         )}
 
-        <div style={{
-          padding: 14, borderTop: '1px solid #e5e7eb',
-          display: 'flex', justifyContent: 'space-between',
-          alignItems: 'center', gap: 12,
-        }}>
-          <span style={{ color: '#64748b', fontSize: 14 }}>
-            Page {pagination.page} of {Math.max(1, pagination.pages)}
+        <div className="admin-pagination">
+          <span>
+            Page {userPagination.page} of {Math.max(1, userPagination.pages)}
           </span>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div>
             <button
-              style={buttonStyle}
-              disabled={loading || pagination.page <= 1}
-              onClick={() => loadData(pagination.page - 1)}
+              className="admin-btn admin-btn-light"
+              disabled={loading || userPagination.page <= 1}
+              onClick={() => loadData(userPagination.page - 1)}
             >
               Previous
             </button>
             <button
-              style={buttonStyle}
-              disabled={loading || pagination.page >= pagination.pages}
-              onClick={() => loadData(pagination.page + 1)}
+              className="admin-btn admin-btn-light"
+              disabled={loading || userPagination.page >= userPagination.pages}
+              onClick={() => loadData(userPagination.page + 1)}
             >
               Next
             </button>
           </div>
         </div>
-      </div>
+      </section>
     </section>
   );
 }

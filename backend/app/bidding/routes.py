@@ -63,7 +63,7 @@ def get_bid_history(auction_id):
     # Check whether the auction exists.
     auction = db.session.get(Auction, auction_id)
 
-    if not auction:
+    if not auction or auction.deleted_at is not None:
         return {"error": "Auction not found"}, 404
 
     # Fetch bids, newest first.

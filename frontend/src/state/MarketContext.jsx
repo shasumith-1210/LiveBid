@@ -181,6 +181,7 @@ export function MarketProvider({ children }) {
   if (ok) go('Seller dashboard', 'My listings');
  }
  const cancelAuction = id => act(() => api('/api/auctions/' + id, { method: 'DELETE' }), 'Auction cancelled');
+ const softDeleteAuction = id => act(() => api('/api/auctions/' + id + '/soft-delete', { method: 'DELETE' }), 'Auction moved to deleted records');
  const readNotification = n => { if (!n.read) act(() => api('/api/notifications/' + n.id + '/read', { method: 'PATCH' })); if (n.auctionId) detail({ id: n.auctionId }); };
  const readAll = () => act(() => api('/api/notifications/read-all', { method: 'POST' }));
  const deleteNotification = id => act(() => api('/api/notifications/' + id, { method: 'DELETE' }));
@@ -190,6 +191,6 @@ export function MarketProvider({ children }) {
  const selected = detailData && detailData.auction.id === modal?.id ? detailData.auction : null;
  const db = { watch: watched, notifications };
 
- const value = { db, now, auth, user, location, navigate, page, setPage, tab, category, setCategory, query, setQuery, sort, setSort, pageNo, setPageNo, market, mine, modal, setModal, menu, setMenu, mobile, setMobile, toast, pending, setPending, bidAmount, setBidAmount, form, setForm, error, setError, busy, notify, refresh, go, open, watch, detail, startBid, saveAuction, newListing, editListing, cancelAuction, readNotification, readAll, deleteNotification, active, featured, filtered: active, selected, history: detailData?.history || [], result: detailData?.result };
+ const value = { db, now, auth, user, location, navigate, page, setPage, tab, category, setCategory, query, setQuery, sort, setSort, pageNo, setPageNo, market, mine, modal, setModal, menu, setMenu, mobile, setMobile, toast, pending, setPending, bidAmount, setBidAmount, form, setForm, error, setError, busy, notify, refresh, go, open, watch, detail, startBid, saveAuction, newListing, editListing, cancelAuction, softDeleteAuction, readNotification, readAll, deleteNotification, active, featured, filtered: active, selected, history: detailData?.history || [], result: detailData?.result };
  return <MarketContext.Provider value={value}>{children}</MarketContext.Provider>;
 }

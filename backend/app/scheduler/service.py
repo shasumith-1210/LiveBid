@@ -126,6 +126,7 @@ def process_auctions():
     upcoming_auctions = db.session.execute(
         select(Auction)
         .where(
+            Auction.deleted_at.is_(None),
             Auction.status == "upcoming",
             Auction.start_time <= now,
             Auction.end_time > now
@@ -140,6 +141,7 @@ def process_auctions():
     expired_auctions = db.session.execute(
         select(Auction)
         .where(
+            Auction.deleted_at.is_(None),
             Auction.status.in_(["upcoming", "active"]),
             Auction.end_time <= now
         )

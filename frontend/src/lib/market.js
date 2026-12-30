@@ -9,6 +9,7 @@ export const toView = a => ({
   bid: Number(a.highest_bid ?? a.starting_price), start: Number(a.starting_price),
   step: Number(a.minimum_increment), min: Number(a.minimum_next_bid), bids: a.bid_count,
   begin: Date.parse(a.start_time), end: Date.parse(a.end_time), status: labels[a.status],
-  seller: a.seller.full_name, sellerId: a.seller_id, outcome: a.outcome
+  seller: a.seller?.full_name, sellerId: a.seller_id, outcome: a.outcome,
+  deletedAt: a.deleted_at || null, deletedById: a.deleted_by_id ?? null
 });
 export const sorts = { 'Ending soon': 'ending', 'Lowest bid': 'lowest', 'Highest bid': 'highest', 'Most bids': 'bids' };

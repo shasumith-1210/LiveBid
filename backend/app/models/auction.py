@@ -89,6 +89,18 @@ class Auction(db.Model):
         onupdate=lambda: datetime.now(timezone.utc)
     )
 
+    deleted_at = db.Column(
+        db.DateTime(timezone=True),
+        nullable=True,
+        index=True
+    )
+
+    deleted_by_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id"),
+        nullable=True
+    )
+
     seller = db.relationship(
         "User",
         foreign_keys=[seller_id],
@@ -98,6 +110,39 @@ class Auction(db.Model):
     highest_bidder = db.relationship(
         "User",
         foreign_keys=[highest_bidder_id]
+    )
+
+    deleted_by = db.relationship(
+        "User",
+        foreign_keys=[deleted_by_id]
+    )
+
+    restored_at = db.Column(
+        db.DateTime(timezone=True),
+        nullable=True
+    )
+
+    restored_by_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id"),
+        nullable=True
+    )
+
+    permanent_deleted_at = db.Column(
+        db.DateTime(timezone=True),
+        nullable=True,
+        index=True
+    )
+
+    permanent_deleted_by_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id"),
+        nullable=True
+    )
+
+    restored_by = db.relationship(
+        "User",
+        foreign_keys=[restored_by_id]
     )
 
     def __repr__(self):

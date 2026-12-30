@@ -187,7 +187,7 @@ def list_auctions():
     status = args.get("status", "").strip().lower()
     if status not in filters:
         return {"error": "Invalid auction status"}, 400
-    query = Auction.query.filter(*filters[status])
+    query = Auction.query.filter(Auction.deleted_at.is_(None), *filters[status])
 
     if args.get("category"):
         query = query.filter(Auction.category == args["category"])
@@ -220,7 +220,7 @@ def list_auctions():
 @auctions_bp.get("/<int:auction_id>")
 def get_auction(auction_id):
     auction = db.session.get(Auction, auction_id)
-    if not auction:
+    if not auction or auction.deleted_at is not None:
         return {"error": "Auction not found"}, 404
     return {"auction": serialize(auction, bid_counts([auction.id]).get(auction.id, 0))}, 200
 
@@ -239,6 +239,9 @@ def update_auction(auction_id):
 
     if auction.seller_id != current_user_id:
         return {"error": "You are not allowed to update this auction"}, 403
+
+    if auction.deleted_at is not None:
+        return {"error": "Deleted auctions cannot be updated"}, 400
 
     if effective_status(auction) != "upcoming":
         return {"error": "Only upcoming auctions can be updated"}, 400
@@ -379,6 +382,55 @@ def update_auction(auction_id):
         }
     }, 200
 
+
+
+# SOFT DELETE AUCTION (SELLER)
+@auctions_bp.delete("/<int:auction_id>/soft-delete")
+@jwt_required()
+@seller_required
+def soft_delete_auction(auction_id):
+    user_id = int(get_jwt_identity())
+
+    auction = db.session.execute(
+        select(Auction)
+        .where(Auction.id == auction_id)
+        .with_for_update()
+    ).scalar_one_or_none()
+
+    if auction is None:
+        return {"error": "Auction not found"}, 404
+
+    if auction.seller_id != user_id:
+        return {"error": "You are not allowed to delete this auction"}, 403
+
+    if auction.deleted_at is not None:
+        return {"error": "Auction is already deleted"}, 400
+
+    if effective_status(auction) != "upcoming":
+        return {"error": "Only upcoming auctions can be deleted"}, 400
+
+    bid_count = db.session.execute(
+        select(db.func.count(Bid.id)).where(Bid.auction_id == auction_id)
+    ).scalar_one()
+
+    if bid_count:
+        return {"error": "Auctions with bids cannot be deleted"}, 400
+
+    auction.deleted_at = datetime.now(timezone.utc)
+    auction.deleted_by_id = user_id
+
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+
+    return {
+        "message": "Auction deleted successfully",
+        "auction_id": auction.id,
+        "deleted_at": auction.deleted_at.isoformat(),
+    }, 200
+
 # CANCEL AUCTION
 @auctions_bp.delete("/<int:auction_id>")
 @jwt_required()
@@ -390,6 +442,9 @@ def cancel_auction(auction_id):
 
     if not auction:
         return {"error": "Auction not found"}, 404
+
+    if auction.deleted_at is not None:
+        return {"error": "Deleted auctions cannot be cancelled"}, 400
 
     # Only the seller can cancel their auction
     if auction.seller_id != user_id:
@@ -423,7 +478,7 @@ def get_auction_result(auction_id):
 
     auction = db.session.get(Auction, auction_id)
 
-    if not auction:
+    if not auction or auction.deleted_at is not None:
         return {"error": "Auction not found"}, 404
 
     events = []
@@ -441,7 +496,7 @@ def get_auction_result(auction_id):
                 .execution_options(populate_existing=True)
             ).scalar_one_or_none()
 
-            if not auction:
+            if not auction or auction.deleted_at is not None:
                 db.session.rollback()
                 return {"error": "Auction not found"}, 404
 
