@@ -1,40 +1,47 @@
-# LiveBid
+# LiveBid Frontend
 
-Responsive React auction marketplace frontend.
+The LiveBid frontend is a React 19 single-page application built with Vite. It communicates with the Flask API and uses the Socket.IO client for real-time auction updates. It is not a local-storage-only demo: account, auction, bid, watchlist, notification, and result data are backed by the API.
 
-## Run locally
+## Requirements
 
-Install Node.js 20.19+ or 22.12+ and run:
+- Node.js 22 (the Docker image uses `node:22-alpine`; Node 20.19+ may also work with the installed Vite version)
+- npm
+- A running LiveBid backend for authenticated and data-backed functionality
 
-```sh
-npm install
+## Install and run
+
+From this directory:
+
+```bash
+npm ci
 npm run dev
 ```
 
-Open the local URL printed by Vite. For a production build, run `npm run build`. Use `npm run preview` to preview the build.
+Open the URL printed by Vite (normally `http://localhost:5173`). The backend must allow this origin in `FRONTEND_ORIGINS`. For a local backend, its API and Socket.IO endpoints should be reachable from the browser.
 
-## Status
+## Available scripts
 
-Accounts, listings, images, bidding, watchlist, notifications and results all use the Flask API. Prices are stored with a currency (INR by default). Open pages update over Socket.IO for signed-in users, with a 10 second refresh for guests and auction closing.
+| Command | Description |
+|---|---|
+| `npm run dev` | Start Vite development server on `0.0.0.0` |
+| `npm run build` | Create the production bundle in `dist/` |
+| `npm run preview` | Preview the built bundle |
 
-Backend (`backend/`): copy `.env.example` to `.env` and fill it in, `pip install -r requirements.txt`, `flask --app app:create_app db upgrade`, `python run.py`, and in a second terminal `python -m app.scheduler.runner` (closes auctions and picks winners). Uploaded images are kept in `backend/uploads/` (set `UPLOAD_DIR` to change).
-Frontend (`frontend/`): `npm ci`, `npm run dev`, then open http://localhost:5173.
-Tests: `python -m pytest -q` in `backend/`. Set `TEST_DATABASE_URL` to a throwaway PostgreSQL database to include the concurrency test (its tables are dropped). Browser checks: see `e2e/phase3a.mjs` and `e2e/market.mjs`.
+## Runtime configuration
 
-Production: serve the frontend and API on the same site over HTTPS, rewrite unknown paths to `index.html`, and list exact origins in `FRONTEND_ORIGINS`.
+`frontend/.env.example` documents the Vite API URL setting. Vite variables exposed to browser code must use the `VITE_` prefix and must never contain secrets. In the Docker build, `VITE_API_URL` is an optional build argument. The supplied Nginx configuration proxies `/api/` and `/socket.io/` to the `backend` service, allowing a same-origin deployment.
 
+## Backend integration
 
-## Try the roles
+The frontend relies on the Flask API for authentication, auction listings and details, image uploads, bidding, watchlists, notifications, and results. Signed-in users connect to Socket.IO using an access token; the backend validates the token and session before admitting the connection. Guests may still browse public auction data where the API permits it.
 
-Select **Sign in** and choose Buyer, Seller or Admin. The Seller default name, Studio Finds, owns the seeded listings. The account menu switches between role dashboards.
+For endpoint and event details, see [`../docs/API_DESIGN.md`](../docs/API_DESIGN.md). For cookie and CSRF behavior, see [`../docs/AUTHENTICATION.md`](../docs/AUTHENTICATION.md).
 
-## Scope
+## Build verification
 
-All data lives in browser local storage. Sign-in is a role selector for demonstration purposes. Bids and countdowns are simulated on the current device. There is no server, shared real-time bidding, authentication, payment processing or production authorization. Connect a backend and real-time transport before using this for actual auctions.
+```bash
+npm ci
+npm run build
+```
 
-## Files
-
-- `src/main.jsx` — React components and demo state
-- `src/styles.css` — responsive styling
-- `public/images` — bundled product photography from Unsplash
-- `public/fonts` — Inter font files
+The GitHub Actions workflow runs this build as part of CI. The frontend package currently defines no separate unit-test script.

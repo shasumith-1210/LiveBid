@@ -1,216 +1,231 @@
-# 🔨 LiveBid
-### Real-Time Online Auction Platform
+# LiveBid — Real-Time Auction Marketplace
+
+LiveBid is a full-stack auction marketplace. Buyers can discover auctions and place bids; sellers can create and manage listings; administrators have dedicated management endpoints. Accepted bids are persisted by the Flask API and broadcast to connected auction viewers through Socket.IO.
+
+> **Project status:** This repository contains an actively developed MVP. Payment processing is not implemented. Review the deployment and security notes before exposing an instance to the public internet.
 
 <p align="center">
-  A modern online auction platform built to make buying, selling, and bidding simple, transparent, and interactive.
+  <img alt="React" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" />
+  <img alt="Vite" src="https://img.shields.io/badge/Vite-6-646CFF?logo=vite&logoColor=white" />
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white" />
+  <img alt="Flask" src="https://img.shields.io/badge/Flask-3-black?logo=flask" />
+  <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white" />
+  <img alt="Docker" src="https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white" />
 </p>
 
-<p align="center">
-  <img src="https://img.shields.io/badge/React-Frontend-61DAFB?style=for-the-badge&logo=react&logoColor=black" />
-  <img src="https://img.shields.io/badge/Flask-Backend-black?style=for-the-badge&logo=flask" />
-  <img src="https://img.shields.io/badge/PostgreSQL-Database-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" />
-  <img src="https://img.shields.io/badge/Docker-Containerized-2496ED?style=for-the-badge&logo=docker&logoColor=white" />
-</p>
+## Features
 
----
+- Buyer and seller registration, login, email verification, password reset, and session refresh.
+- Seller auction creation, editing of eligible upcoming auctions, cancellation, and deletion of eligible listings.
+- Auction discovery with status, category, search, sorting, and pagination options.
+- Transactional bidding with server-side validation and row-level locking.
+- Live auction updates and user notifications through Flask-SocketIO.
+- Auction watchlists, bid history, seller auction lists, and auction results.
+- Configurable anti-sniping extensions.
+- Administrator overview, user and auction management, and account status controls.
+- Docker Compose environment with PostgreSQL, Redis, Flask backend, a separate scheduler, and Nginx-served React frontend.
 
-## ✨ Overview
+## Technology
 
-**LiveBid** is a full-stack online auction platform that brings buyers and sellers together through a real-time bidding experience.
-
-Users can explore auction listings, participate in live bidding, manage their accounts, and track auction activity. Dedicated seller and administrator functionality makes managing the platform easier and more organized.
-
-Built with a React frontend, Flask backend, PostgreSQL database, and Redis integration, LiveBid focuses on real-time interaction, secure access, and a scalable application architecture.
-
-## 🚀 Key Features
-
-| Feature | Description |
+| Area | Implementation |
 |---|---|
-| 🔐 Authentication | User registration, login, email verification and JWT-based authentication |
-| 👤 User Profiles | Profile management and account settings |
-| 🛍️ Auction Listings | Browse auction listings and view auction details |
-| 🔨 Live Bidding | Participate in auctions with real-time bid updates |
-| ⚡ Real-Time Communication | Socket.IO integration for live interactions |
-| 📊 Admin Dashboard | Monitor platform activity and manage users |
-| 🏷️ Role-Based Access | Separate buyer, seller and administrator permissions |
-| 📧 Email Integration | SMTP-based email notifications |
-| 🐳 Docker Support | Containerized application setup using Docker Compose |
+| Frontend | React 19, Vite 6, React Router, Socket.IO client |
+| Backend | Python 3.13, Flask, Flask-SQLAlchemy, Flask-Migrate |
+| Authentication | Flask-JWT-Extended, bcrypt, refresh-token cookies and CSRF checks |
+| Database | PostgreSQL 16; SQLAlchemy models and Alembic migrations |
+| Real-time | Flask-SocketIO |
+| Supporting service | Redis (Socket.IO message queue and rate-limit storage configuration) |
+| Web serving | Nginx |
+| Runtime | Docker and Docker Compose |
+| CI | GitHub Actions (backend tests and frontend build) |
 
-## 🛠️ Tech Stack
-
-<p align="center">
-  <img src="https://skillicons.dev/icons?i=react,vite,python,flask,postgres,redis,docker,nginx,git" />
-</p>
-
-| Component | Technology |
-|---|---|
-| Frontend | React, Vite, JavaScript |
-| Backend | Python, Flask |
-| Database | PostgreSQL |
-| Data / Caching Services | Redis |
-| Real-Time | Socket.IO |
-| Authentication | JWT |
-| Web Server | Nginx |
-| Containerization | Docker & Docker Compose |
-
-## 🏗️ Architecture
+## Architecture
 
 ```mermaid
-flowchart TD
-    A[User Browser] --> B[Nginx]
-    B --> C[React Frontend]
-    B --> D[Flask Backend]
-    D --> E[(PostgreSQL)]
-    D --> F[(Redis)]
-    D <--> G[Socket.IO]
+flowchart TB
+    U[Browser] --> N[Nginx]
+    N -->|Static app| R[React + Vite build]
+    N -->|/api and /socket.io| F[Flask API + Socket.IO]
+    F --> P[(PostgreSQL)]
+    F <--> C[(Redis)]
+    S[Scheduler container] --> P
+    S --> F
 ```
 
-## 📸 Screenshots
+The backend is a modular monolith. The scheduler is a separate process using the same backend code and database; it periodically activates and finalizes auctions. PostgreSQL is the source of truth for auction and bid data. Redis supports cross-process Socket.IO coordination and rate-limit storage; it is not the authoritative bid store.
 
-Screenshots of the application will be added here as the interface is finalized.
-
-| Application | Preview |
-|---|---|
-| Home Page | Coming Soon |
-| Auction Details | Coming Soon |
-| Buyer / Seller Dashboard | Coming Soon |
-| Admin Dashboard | Coming Soon |
-
-## ⚙️ Getting Started
+## Quick start with Docker
 
 ### Prerequisites
 
-- [Git](https://git-scm.com/)
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+- Git
+- Docker Desktop (Windows/macOS) or Docker Engine with the Compose plugin (Linux)
 
-### 1. Clone the repository
+### 1. Clone
 
 ```bash
-git clone <YOUR_GITHUB_REPOSITORY_URL>
+git clone https://github.com/shasumith-1210/LiveBid.git
 cd LiveBid
 ```
 
-### 2. Configure environment variables
+### 2. Create environment file
 
-Create your local `.env` file:
+PowerShell:
 
-**Windows PowerShell**
 ```powershell
 Copy-Item .env.example .env
 ```
 
-Update the values in `.env` before starting the application.
-
-- Configure strong application secrets.
-- Set your PostgreSQL credentials.
-- Ensure `DATABASE_URL` uses the same PostgreSQL password.
-- Configure SMTP credentials if email functionality is required.
-
-**Never commit your `.env` file or expose application secrets.**
-
-### 3. Build the application
+macOS/Linux:
 
 ```bash
-docker compose build
+cp .env.example .env
 ```
 
-### 4. Start all services
+Edit `.env`. At minimum, replace `SECRET_KEY`, `JWT_SECRET_KEY`, and `POSTGRES_PASSWORD`. Make sure the password in `DATABASE_URL` matches `POSTGRES_PASSWORD`. Keep `.env` private and never commit real credentials.
+
+For a local HTTP setup, the example uses `REFRESH_COOKIE_SECURE=false`. Set it to `true` when serving the application over HTTPS.
+
+### 3. Build and start
 
 ```bash
-docker compose up -d
+docker compose up -d --build
 ```
 
-### 5. Open LiveBid
+The Compose stack contains:
 
-Visit:
+| Service | Purpose |
+|---|---|
+| `web` | Nginx serves the built frontend and proxies API / Socket.IO requests; host port defaults to `8080` |
+| `backend` | Flask API, migrations at container startup, and Socket.IO |
+| `scheduler` | Activates upcoming auctions and closes expired auctions |
+| `postgres` | Persistent application database |
+| `redis` | Socket.IO message queue and rate-limit storage |
 
-**http://localhost:8080**
+Open **http://localhost:8080**.
 
-### 6. Check running containers
+### 4. Check services and logs
 
 ```bash
 docker compose ps
+docker compose logs -f backend
+docker compose logs -f scheduler
+docker compose logs -f web
 ```
 
-### 7. Stop the application
+Health endpoints (through the backend container) are `/health` and `/health/db`.
+
+### 5. Stop
 
 ```bash
 docker compose down
 ```
 
-> **Note:** Docker volumes preserve database data and uploaded files. Avoid `docker compose down -v` unless you intentionally want to delete that data.
+Named volumes preserve PostgreSQL, Redis, and uploaded-image data. **Do not use `docker compose down -v` unless you intentionally want to remove those volumes and their data.**
 
-## 🧪 Testing
+## Local development without Docker
 
-### Backend
+The Docker workflow is the recommended path because it provides the complete service set. For separate frontend/backend development, run PostgreSQL and Redis separately, configure `backend/.env` using `backend/.env.example`, and ensure the configured database and Redis URLs are reachable from the host.
 
-Run from the `backend` directory with the project's Python dependencies installed:
+Backend (from `backend/`):
+
+```bash
+python -m venv .venv
+# Activate the virtual environment, then:
+pip install -r requirements.txt
+flask --app run.py db upgrade
+python run.py
+```
+
+In a second backend terminal, start the auction scheduler:
+
+```bash
+python -m app.scheduler.runner
+```
+
+Frontend (from `frontend/`):
+
+```bash
+npm ci
+npm run dev
+```
+
+Vite normally serves the development app at **http://localhost:5173**. Configure `FRONTEND_ORIGINS` and `FRONTEND_URL` to match the frontend origin. See [Development](docs/DEVELOPMENT.md) for more detail.
+
+## Testing
+
+Backend tests (from `backend/`):
 
 ```bash
 python -m pytest -q
 ```
 
-### Frontend
+Some database/concurrency tests require a disposable PostgreSQL database. Set `TEST_DATABASE_URL` to a dedicated test database before running the suite; tests may create/drop test tables. Never point it at production data.
 
-Run from the `frontend` directory:
+Frontend production build (from `frontend/`):
 
 ```bash
 npm ci
 npm run build
 ```
 
-## 📁 Project Structure
+GitHub Actions runs backend tests against PostgreSQL 16 and builds the frontend on pushes and pull requests. See [Testing and CI](docs/TESTING.md).
+
+## Documentation
+
+| Document | Description |
+|---|---|
+| [Documentation index](docs/README.md) | Guide to all project documentation |
+| [Architecture](docs/ARCHITECTURE.md) | Runtime components, flows, and deployment topology |
+| [API reference](docs/API_DESIGN.md) | Implemented route inventory and Socket.IO events |
+| [Business rules](docs/BUSINESS_RULES.md) | Auction, bidding, roles, deletion, and anti-sniping rules |
+| [ER diagram](docs/ER_DIAGRAM.md) | Database entities and relationships |
+| [Authentication](docs/AUTHENTICATION.md) | Access tokens, refresh cookies, CSRF, verification, and reset flows |
+| [Deployment](docs/DEPLOYMENT.md) | Compose and AWS-hosting operational guidance |
+| [Development](docs/DEVELOPMENT.md) | Local setup, environment, and contribution workflow |
+| [Testing and CI](docs/TESTING.md) | Test commands and CI pipeline |
+| [Troubleshooting](docs/TROUBLESHOOTING.md) | Common setup and runtime problems |
+| [Requirements](docs/SRS.md) | Software requirements specification |
+
+## Repository layout
 
 ```text
 LiveBid/
-│
+├── .github/workflows/ci.yml
 ├── backend/
-│   ├── app/
-│   │   ├── auth/
-│   │   ├── admin/
-│   │   ├── models/
-│   │   └── ...
-│   ├── tests/
+│   ├── app/                 # Flask modules, models, scheduler, sockets
+│   ├── migrations/          # Alembic / Flask-Migrate revisions
+│   ├── tests/               # Backend automated tests
 │   ├── Dockerfile
 │   └── requirements.txt
-│
+├── docs/                    # Technical and operational documentation
 ├── frontend/
-│   ├── src/
-│   ├── Dockerfile
+│   ├── src/                 # React application
+│   ├── public/              # Static assets
 │   └── package.json
-│
-├── nginx/
-│   └── nginx.conf
-│
+├── nginx/nginx.conf
 ├── docker-compose.yml
-├── .env.example
-├── .dockerignore
-└── README.md
+└── .env.example
 ```
 
-## 🗺️ Roadmap
+## Current scope and planned work
 
-- [ ] Anti-sniping auction protection
-- [ ] Automatic / proxy bidding
-- [ ] Advanced admin analytics
-- [ ] Payment gateway integration
-- [ ] UI/UX refinements
-- [ ] Production deployment
+Implemented functionality is described above and in the detailed documents. The repository does not currently implement payment capture or settlement. Potential future work includes payment-provider integration, expanded analytics, stronger production observability, and high-availability deployment. Treat these as future work rather than existing capabilities.
 
-## 🔒 Security
+## Security notes
 
-LiveBid uses authentication, role-based access control, and environment-based configuration.
+- Use unique, high-entropy secrets outside local development.
+- Serve production traffic over HTTPS and set `REFRESH_COOKIE_SECURE=true`.
+- Restrict `FRONTEND_ORIGINS` to exact trusted origins; wildcard origins are rejected by app startup.
+- Keep PostgreSQL and Redis off the public internet.
+- Back up PostgreSQL and the uploads volume; test restore procedures.
+- Do not commit `.env`, SMTP credentials, tokens, private keys, or database dumps.
+- The included Compose topology is a single-host MVP arrangement, not a highly available or independently security-audited production platform.
 
-For production deployment, additional security configuration such as HTTPS, secure cookies, production secrets, and appropriate email settings is required.
+## Contributing
 
-## 👨‍💻 Development
-
-LiveBid is an actively developed project. Features and improvements are being added as development progresses.
+Use a focused branch for each change, add or update tests for behavior changes, run the backend test suite and frontend build, and open a pull request with a clear description. See [Development](docs/DEVELOPMENT.md).
 
 ---
 
-<p align="center">
-  <b>LiveBid — Every Bid Counts.</b>
-  <br/>
-  Built with ❤️ using React, Flask and PostgreSQL.
-</p>
+<p align="center"><strong>LiveBid — Every Bid Counts.</strong></p>

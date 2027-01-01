@@ -1,8 +1,8 @@
-# LiveBid — Software Requirements Specification (SRS)
+﻿# LiveBid â€” Software Requirements Specification (SRS)
 
-**Version:** 1.1 (implementation-ready revision)  
-**Status:** Day 1 baseline  
-**Project:** LiveBid — Real-Time Auction & Bidding Platform  
+**Version:** 1.1 (implementation-ready revision)
+**Status:** Updated to reflect the current repository implementation
+**Project:** LiveBid â€” Real-Time Auction & Bidding Platform
 **Architecture:** Modular monolith
 
 ## 1. Introduction
@@ -24,11 +24,9 @@ The MVP prioritizes:
 ### 1.3 Out of scope
 The following are explicitly deferred:
 - Payment processing and escrow.
-- Anti-sniping / automatic end-time extension.
-- Admin dashboard, moderation, and user-management interface.
+- Payment processing and escrow remain outside the current implementation.
 - Microservices, Kubernetes, Kafka, and multi-region deployment.
 - Multi-instance high availability and distributed scheduling.
-- Redis unless a concrete scaling or Socket.IO coordination requirement arises.
 
 ## 2. Users and roles
 
@@ -45,7 +43,7 @@ A registered user can:
 An auction creator cannot bid on their own auction.
 
 ### 2.2 Administrator
-Administrative moderation and management are not part of the MVP. A `role` field is retained in the user model for future role-based capabilities.
+An administrator can access the implemented administrative overview, user listing, auction listing/detail, auction deletion, and user account-status endpoints. These operations are protected by the `admin` role.
 
 ## 3. Functional requirements
 
@@ -107,7 +105,7 @@ Administrative moderation and management are not part of the MVP. A `role` field
 | Backend | Flask | API endpoints and business logic |
 | Real-time | Flask-SocketIO | WebSocket communication and event delivery |
 | Database | PostgreSQL | Persistent records and transactional bidding |
-| Optional coordination | Redis | Deferred; possible future Socket.IO message queue/cache |
+| Coordination / rate limiting | Redis | Socket.IO message queue and rate-limit storage |
 | Containers | Docker, Docker Compose | Local and cloud runtime consistency |
 | CI/CD | GitHub Actions | Build, test, and deployment automation |
 | Cloud | AWS EC2 | MVP hosting target |
@@ -147,7 +145,7 @@ Deploy to one AWS EC2 instance using Docker Compose:
 - Flask runs the API, business logic, scheduler, and Flask-SocketIO integration.
 - PostgreSQL stores persistent application data.
 - HTTPS is enabled at the public entry point.
-- GitHub Actions builds/tests and deploys.
+- GitHub Actions runs backend tests and the frontend production build. The current workflow does not deploy to EC2 automatically.
 - Production secrets are stored in GitHub Actions secrets or an appropriate AWS secrets mechanism and are never committed.
 - PostgreSQL is not exposed publicly.
 
@@ -170,10 +168,10 @@ The MVP is ready for evaluation when:
 
 ## 11. Assumptions and unresolved implementation choices
 
-- JWT is the proposed authentication mechanism; token lifetime, refresh strategy, and revocation policy must be finalized during implementation.
+- Authentication is implemented with JWT access tokens and rotating refresh-token cookies. See `AUTHENTICATION.md` for the implemented lifetime and CSRF behavior.
 - The MVP uses one Flask application instance and one scheduler instance.
-- Redis is not required for the single-instance MVP.
-- Pagination, rate limits, email verification, password reset, and detailed moderation workflows may be added if time permits; they are not required by the current MVP scope.
+- Redis is included in the Compose stack and configured for Socket.IO message-queue and rate-limit storage.
+- Pagination, rate limiting, email verification, password reset, watchlists, and administrator endpoints are present in the current implementation. Payment processing is not implemented.
 - The exact monetary precision/scale and supported currency must be chosen before migrations are finalized.
 
 
@@ -182,10 +180,10 @@ The MVP is ready for evaluation when:
 To keep requirements and implementation consistent:
 - An auction's `highest_bid` and `highest_bidder_id` are both `NULL` until its first accepted bid. The API exposes `minimum_next_bid = starting_price` before the first bid.
 - A no-bid auction result has `winner = null` and `final_price = null`; the starting price is not treated as a sale price.
-- Persisted status transitions are `upcoming` → `active` → `completed`. A single dedicated scheduler process/container activates and closes auctions; the bid endpoint independently enforces start/end timestamps.
+- Persisted status transitions are `upcoming` â†’ `active` â†’ `completed`. A single dedicated scheduler process/container activates and closes auctions; the bid endpoint independently enforces start/end timestamps.
 - The scheduler runs separately from web workers, using the same backend code and database.
-- JWT access tokens expire after 30 minutes. Refresh tokens are out of MVP scope; users log in again. The frontend keeps the token in memory rather than localStorage.
-- Login rate-limit target: no more than 5 failed attempts per account/IP in a 15-minute window, with generic authentication errors.
+- JWT access tokens expire after 15 minutes. Refresh tokens are persisted as hashes, rotated, and delivered through HttpOnly cookies with a CSRF companion cookie/header. Refresh-token lifetime defaults to 14 days. See `AUTHENTICATION.md`.
+- Authentication endpoints have route-specific Flask-Limiter limits; login is configured at 5 requests per 15 minutes using the configured rate-limit storage.
 - Bid history is ordered deterministically by `created_at DESC, id DESC`.
-- Monetary columns use PostgreSQL `NUMERIC(12,2)`; choose and document the single supported currency before database migrations.
+- Monetary columns use PostgreSQL `NUMERIC(12,2)`. Auction currency defaults to `INR` in the model.
 - Production Flask-SocketIO serving uses a compatible production async worker, not Flask's development server; Nginx forwards WebSocket upgrade headers.
