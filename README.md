@@ -42,13 +42,16 @@ LiveBid is a full-stack auction marketplace. Buyers can discover auctions and pl
 ## Architecture
 
 ```mermaid
-flowchart TB
-    U[Browser] --> N[Nginx]
-    N -->|Static app| R[React + Vite build]
-    N -->|/api and /socket.io| F[Flask API + Socket.IO]
-    F --> P[(PostgreSQL)]
-    F <--> C[(Redis)]
-    S[Scheduler container] --> P
+flowchart TD
+    U["User Browser"] --> N["Nginx Reverse Proxy"]
+
+    N --> R["React Frontend"]
+    N --> F["Flask Backend API"]
+
+    F --> P[("PostgreSQL Database")]
+    F --> C[("Redis")]
+
+    S["Auction Scheduler"] --> P
     S --> F
 ```
 
