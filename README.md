@@ -45,11 +45,13 @@ LiveBid is a full-stack auction marketplace. Buyers can discover auctions and pl
 flowchart TD
     U["User Browser"] --> N["Nginx Reverse Proxy"]
 
-    N --> R["React Frontend"]
-    N --> F["Flask Backend API"]
+    N -->|"Static files"| R["React Frontend"]
+    N -->|"/api and /socket.io"| F["Flask Backend API"]
+
+    R <-->|"Socket.IO Client"| F
 
     F --> P[("PostgreSQL Database")]
-    F --> C[("Redis")]
+    F <-->|"Message Queue"| C[("Redis")]
 
     S["Auction Scheduler"] --> P
     S --> F
