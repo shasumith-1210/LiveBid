@@ -1,0 +1,116 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      SECRET_KEY: ${SECRET_KEY}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: ${REDIS_URL}
+      RATELIMIT_STORAGE_URI: ${RATELIMIT_STORAGE_URI}
+      UPLOAD_DIR: ${UPLOAD_DIR}
+      REFRESH_COOKIE_SECURE: ${REFRESH_COOKIE_SECURE}
+      FRONTEND_ORIGINS: ${FRONTEND_ORIGINS}
+      FRONTEND_URL: ${FRONTEND_URL}
+      MAIL_SERVER: ${MAIL_SERVER:-}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USE_TLS: ${MAIL_USE_TLS:-true}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_DEFAULT_SENDER: ${MAIL_DEFAULT_SENDER:-}
+      MAIL_SUPPRESS_SEND: ${MAIL_SUPPRESS_SEND:-false}
+      ANTI_SNIPE_TRIGGER_SECONDS: ${ANTI_SNIPE_TRIGGER_SECONDS:-30}
+      ANTI_SNIPE_EXTENSION_SECONDS: ${ANTI_SNIPE_EXTENSION_SECONDS:-120}
+      ANTI_SNIPE_MAX_TOTAL_EXTENSION_SECONDS: ${ANTI_SNIPE_MAX_TOTAL_EXTENSION_SECONDS:-600}
+    volumes:
+      - uploads_data:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+  scheduler:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["python", "-m", "app.scheduler.runner"]
+    environment:
+      SECRET_KEY: ${SECRET_KEY}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: ${REDIS_URL}
+      RATELIMIT_STORAGE_URI: ${RATELIMIT_STORAGE_URI}
+      UPLOAD_DIR: ${UPLOAD_DIR}
+      REFRESH_COOKIE_SECURE: ${REFRESH_COOKIE_SECURE}
+      FRONTEND_ORIGINS: ${FRONTEND_ORIGINS}
+      FRONTEND_URL: ${FRONTEND_URL}
+      MAIL_SERVER: ${MAIL_SERVER:-}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USE_TLS: ${MAIL_USE_TLS:-true}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_DEFAULT_SENDER: ${MAIL_DEFAULT_SENDER:-}
+      MAIL_SUPPRESS_SEND: ${MAIL_SUPPRESS_SEND:-false}
+      ANTI_SNIPE_TRIGGER_SECONDS: ${ANTI_SNIPE_TRIGGER_SECONDS:-30}
+      ANTI_SNIPE_EXTENSION_SECONDS: ${ANTI_SNIPE_EXTENSION_SECONDS:-120}
+      ANTI_SNIPE_MAX_TOTAL_EXTENSION_SECONDS: ${ANTI_SNIPE_MAX_TOTAL_EXTENSION_SECONDS:-600}
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
+  redis_data:
+  uploads_data:

@@ -10,3 +10,13 @@ venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+
+# IDE and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Test coverage
+.coverage
+htmlcov/

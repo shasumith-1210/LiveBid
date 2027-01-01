@@ -1,6 +1,16 @@
+import os
+
 from app import create_app
+from app.extensions import socketio
 
 app = create_app()
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    socketio.run(
+        app,
+        host="127.0.0.1",
+        port=5000,
+        debug=os.getenv("FLASK_DEBUG") == "1",
+        use_reloader=False,
+        allow_unsafe_werkzeug=True  # local entry point only; bound to 127.0.0.1
+    )
